@@ -42,6 +42,7 @@ import gestionRouter from './modules/gestion/gestion.routes';
 import cron from 'node-cron';
 import { runSiqrooSync } from './integraciones/siqroo.sync';
 import { runConsultasSync } from './integraciones/consultas.sync';
+import { marcarTrabajosInterrumpidos, limpiarArchivosViejos } from './modules/carga-datos/satq-trabajos.service';
 import { startNotificationService } from './notifications';
 import { AppError } from './utils/AppError';
 import { logger }   from './utils/logger';
@@ -285,6 +286,12 @@ if (cron.validate(CRON_SYNC_CONSULTAS)) {
 registerOficialiaPartes();
 registerSupervisionEventos();
 registerTramitesSeguimiento();
+
+// ── Cargas de datos que quedaron a medias por un reinicio ──────
+// Su transacción ya se deshizo sola; solo se avisa a la pantalla.
+marcarTrabajosInterrumpidos()
+  .then(() => limpiarArchivosViejos())
+  .catch((err) => logger.error({ err }, 'No se pudieron revisar las cargas de datos pendientes'));
 
 server.listen(PORT, () => {
   logger.info(`Servidor corriendo en http://localhost:${PORT} (${process.env.NODE_ENV ?? 'development'})`);

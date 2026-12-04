@@ -97,7 +97,10 @@ export async function runSiqrooSync(usuarioId: number | null = null): Promise<Re
       filas_total: filasTotal ?? null,
       filas_nuevas: nuevas ?? null,
       filas_actualizadas: actualizadas ?? null,
-      estado: estado === 'omitido' ? 'exitoso' : estado, // "omitido" no es un fallo, se guarda como informativo
+      // "omitido" se guarda como tal: antes se registraba como 'exitoso' y la
+      // bitácora mostró meses de "sincronizaciones exitosas" que nunca trajeron
+      // una sola fila (la integración no está configurada).
+      estado,
       detalle,
     });
   }

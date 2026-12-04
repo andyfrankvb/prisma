@@ -20,7 +20,9 @@ import type {
   ResumenActos,
   ActoCatalogoFila,
   ActoDetalleResponse,
+  TrabajoCarga,
   ResumenCargaSatq,
+  ResumenCargaSiqroo,
   MesEstimacion,
   CargaDatosLogFila,
   IntegracionSiqrooConfig,
@@ -1745,6 +1747,45 @@ export async function postCargaSatqIngresos(file: File, dryRun: boolean): Promis
   fd.append('archivo', file);
   fd.append('dry_run', String(dryRun));
   const res = await fetch(`${BASE}/carga-datos/satq-ingresos`, {
+    method: 'POST',
+    headers: authHeaders(),
+    body: fd,
+  });
+  return handleResponse(res);
+}
+
+/** Sube un reporte SATQ y lo previsualiza en segundo plano; responde al instante con el trabajo. */
+export async function postCargaSatqTrabajo(file: File): Promise<{ data: TrabajoCarga }> {
+  const fd = new FormData();
+  fd.append('archivo', file);
+  const res = await fetch(`${BASE}/carga-datos/satq-ingresos/trabajos`, {
+    method: 'POST',
+    headers: authHeaders(),
+    body: fd,
+  });
+  return handleResponse(res);
+}
+
+/** Guarda lo que mostró una previsualización, sin volver a subir el archivo. */
+export async function postConfirmarCargaTrabajo(id: number): Promise<{ data: TrabajoCarga }> {
+  const res = await fetch(`${BASE}/carga-datos/trabajos/${id}/confirmar`, {
+    method: 'POST',
+    headers: authHeaders(),
+  });
+  return handleResponse(res);
+}
+
+/** Estado y avance de un trabajo de carga. */
+export async function getCargaTrabajo(id: number): Promise<{ data: TrabajoCarga }> {
+  const res = await fetch(`${BASE}/carga-datos/trabajos/${id}`, { headers: authHeaders() });
+  return handleResponse(res);
+}
+
+export async function postCargaSiqrooLineas(file: File, dryRun: boolean): Promise<{ data: ResumenCargaSiqroo }> {
+  const fd = new FormData();
+  fd.append('archivo', file);
+  fd.append('dry_run', String(dryRun));
+  const res = await fetch(`${BASE}/carga-datos/siqroo-lineas`, {
     method: 'POST',
     headers: authHeaders(),
     body: fd,

@@ -31,6 +31,19 @@ server {
         proxy_set_header   Connection        "";
     }
 
+    # Carga de Datos: mismo límite amplio que producción (ver app.conf.template).
+    location /api/v1/carga-datos/ {
+        proxy_pass         http://app_api:3000;
+        proxy_http_version 1.1;
+        proxy_set_header   Host              $host;
+        proxy_set_header   X-Real-IP         $remote_addr;
+        proxy_set_header   X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header   X-Forwarded-Proto $scheme;
+        proxy_set_header   Connection        "";
+        proxy_send_timeout 600s;
+        proxy_read_timeout 600s;
+    }
+
     # WebSocket proxy
     location /ws {
         proxy_pass         http://app_api:3000;

@@ -9,9 +9,10 @@
  *     escribe nada sin que el usuario vea el resumen y confirme.
  *  2. Estimación SEFIPLAN — formulario de 12 meses, no vale la pena un
  *     parser de archivo para tan pocos números.
- *  3. Integración SIQROO — configurar la URL/API key para cuando esté lista
- *     la API; mientras tanto el botón "Sincronizar ahora" y el cron mensual
- *     simplemente reportan "no configurado", sin fallar.
+ *  3. Integración SIQROO — mientras no exista la API, subir el extracto en
+ *     Excel que manda SIQROO (mismo flujo de previsualizar y confirmar). Y
+ *     configurar la URL/API key para cuando esté lista; mientras tanto el
+ *     botón "Sincronizar ahora" y el cron mensual reportan "omitido", sin fallar.
  * + Bitácora de todo lo anterior, para trazabilidad.
  */
 
@@ -20,10 +21,10 @@ import { useNavigate } from 'react-router-dom';
 import { theme } from '../theme';
 import { useIsMobile } from '../hooks/useIsMobile';
 import {
-  postCargaSatqIngresos, getCargaEstimacion, putCargaEstimacion,
+  postCargaSatqTrabajo, postConfirmarCargaTrabajo, getCargaTrabajo, postCargaSiqrooLineas, getCargaEstimacion, putCargaEstimacion,
   getIntegracionSiqroo, putIntegracionSiqroo, postSincronizarSiqroo, getCargaDatosLog,
 } from '../api';
-import type { ResumenCargaSatq, MesEstimacion, IntegracionSiqrooConfig, CargaDatosLogFila } from '../types';
+import type { ResumenCargaSatq, ResumenCargaSiqroo, TrabajoCarga, FaseTrabajoCarga, MesEstimacion, IntegracionSiqrooConfig, CargaDatosLogFila } from '../types';
 
 const MONEDA = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN', maximumFractionDigits: 0 });
 const NUM    = new Intl.NumberFormat('es-MX');
@@ -88,41 +89,93 @@ export const CargaDatos: React.FC = () => {
 };
 
 // ── Tab: Reportes SATQ ──────────────────────────────────────────
+//
+// La carga corre en segundo plano en la API: subir el archivo solo registra un
+// trabajo y aquí se consulta su avance cada pocos segundos. Antes todo pasaba
+// dentro de una sola petición y un reporte grande chocaba con el límite de 60 s
+// de nginx (504) aunque la API siguiera trabajando por detrás.
+
+/** Cada cuánto se pregunta por el avance de un trabajo. */
+const INTERVALO_CONSULTA_MS = 2000;
+
+const TEXTO_FASE: Record<FaseTrabajoCarga, string> = {
+  leyendo:    'Leyendo el archivo',
+  comparando: 'Comparando contra lo que ya está en la base',
+  guardando:  'Guardando en la base',
+};
+
+function textoAvance(t: TrabajoCarga): string {
+  if (t.estado === 'en_cola') return 'En espera: hay otra carga procesándose';
+  const fase = t.fase ? TEXTO_FASE[t.fase] : 'Procesando';
+  return t.filas_leidas > 0 ? `${fase} · ${NUM.format(t.filas_leidas)} filas leídas` : fase;
+}
 
 const TabSatq: React.FC = () => {
   const [file, setFile] = useState<File | null>(null);
-  const [preview, setPreview] = useState<ResumenCargaSatq | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [confirmando, setConfirmando] = useState(false);
+  const [trabajo, setTrabajo] = useState<TrabajoCarga | null>(null);
+  const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [resultado, setResultado] = useState<ResumenCargaSatq | null>(null);
+  const [segundos, setSegundos] = useState(0);
+
+  const enCurso = trabajo !== null && (trabajo.estado === 'en_cola' || trabajo.estado === 'procesando');
+  const preview: ResumenCargaSatq | null =
+    trabajo?.estado === 'terminado' && trabajo.dry_run ? trabajo.resumen : null;
+  const resultado: ResumenCargaSatq | null =
+    trabajo?.estado === 'terminado' && !trabajo.dry_run ? trabajo.resumen : null;
+  const errorTrabajo = trabajo?.estado === 'error' ? trabajo.error : null;
+
+  // Consultar el avance mientras el trabajo siga en cola o procesándose.
+  useEffect(() => {
+    if (!trabajo || !enCurso) return;
+    let cancelado = false;
+    const timer = setTimeout(() => {
+      getCargaTrabajo(trabajo.id)
+        .then((r) => { if (!cancelado) setTrabajo(r.data); })
+        .catch((err: Error) => {
+          if (cancelado) return;
+          // Un fallo de red al consultar no detiene la carga en el servidor.
+          setError(`No se pudo consultar el avance (${err.message}). La carga sigue en el servidor; revisa la Bitácora.`);
+        });
+    }, INTERVALO_CONSULTA_MS);
+    return () => { cancelado = true; clearTimeout(timer); };
+  }, [trabajo, enCurso]);
+
+  // Reloj de "lleva X s" mientras se procesa.
+  useEffect(() => {
+    if (!enCurso) return;
+    setSegundos(0);
+    const inicio = Date.now();
+    const reloj = setInterval(() => setSegundos(Math.round((Date.now() - inicio) / 1000)), 1000);
+    return () => clearInterval(reloj);
+  }, [enCurso, trabajo?.id]);
 
   const analizar = async () => {
     if (!file) return;
-    setLoading(true); setError(null); setPreview(null); setResultado(null);
+    setEnviando(true); setError(null); setTrabajo(null);
     try {
-      const r = await postCargaSatqIngresos(file, true);
-      setPreview(r.data);
-    } catch (err: any) {
-      setError(err.message);
+      const r = await postCargaSatqTrabajo(file);
+      setTrabajo(r.data);
+    } catch (err) {
+      setError((err as Error).message);
     } finally {
-      setLoading(false);
+      setEnviando(false);
     }
   };
 
   const confirmar = async () => {
-    if (!file) return;
-    setConfirmando(true); setError(null);
+    if (!trabajo) return;
+    setEnviando(true); setError(null);
     try {
-      const r = await postCargaSatqIngresos(file, false);
-      setResultado(r.data);
-      setPreview(null);
-    } catch (err: any) {
-      setError(err.message);
+      const r = await postConfirmarCargaTrabajo(trabajo.id);
+      setTrabajo(r.data);
+    } catch (err) {
+      setError((err as Error).message);
     } finally {
-      setConfirmando(false);
+      setEnviando(false);
     }
   };
+
+  const ocupado = enviando || enCurso;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
@@ -135,27 +188,43 @@ const TabSatq: React.FC = () => {
         <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
           <input
             type="file"
-            accept=".xlsx,.xls"
-            onChange={(e) => { setFile(e.target.files?.[0] ?? null); setPreview(null); setResultado(null); setError(null); }}
+            accept=".xlsx"
+            disabled={ocupado}
+            onChange={(e) => { setFile(e.target.files?.[0] ?? null); setTrabajo(null); setError(null); }}
             style={{ fontSize: '0.82rem' }}
           />
           <button
             onClick={analizar}
-            disabled={!file || loading}
+            disabled={!file || ocupado}
             style={{
               background: theme.colors.primary, border: 'none', color: '#fff', padding: '9px 18px',
-              borderRadius: '10px', cursor: !file || loading ? 'not-allowed' : 'pointer',
-              fontSize: '0.85rem', fontWeight: 700, opacity: !file || loading ? 0.5 : 1,
+              borderRadius: '10px', cursor: !file || ocupado ? 'not-allowed' : 'pointer',
+              fontSize: '0.85rem', fontWeight: 700, opacity: !file || ocupado ? 0.5 : 1,
             }}
           >
-            {loading ? 'Analizando…' : 'Analizar (previsualizar)'}
+            {enviando && !trabajo ? 'Subiendo archivo…' : 'Analizar (previsualizar)'}
           </button>
         </div>
       </div>
 
-      {error && (
+      {trabajo && enCurso && (
+        <div style={{ backgroundColor: '#EFF6FF', border: '1px solid #BFDBFE', borderRadius: '14px', padding: '16px 20px' }}>
+          <div style={{ fontSize: '0.88rem', fontWeight: 700, color: theme.colors.textPrimary }}>
+            {trabajo.dry_run ? 'Analizando' : 'Guardando'} «{trabajo.archivo_nombre ?? 'archivo'}» · {segundos} s
+          </div>
+          <div style={{ fontSize: '0.8rem', color: theme.colors.textSecondary, marginTop: '4px' }}>
+            {textoAvance(trabajo)}…
+          </div>
+          <div style={{ fontSize: '0.74rem', color: theme.colors.textSecondary, marginTop: '8px', fontStyle: 'italic' }}>
+            Un reporte grande puede tardar varios minutos. La carga sigue en el servidor aunque cierres esta pantalla;
+            su resultado queda en la Bitácora.
+          </div>
+        </div>
+      )}
+
+      {(error || errorTrabajo) && (
         <div style={{ backgroundColor: '#FEE2E2', color: '#991B1B', padding: '12px 16px', borderRadius: '10px', fontSize: '0.85rem' }}>
-          {error}
+          {error ?? errorTrabajo}
         </div>
       )}
 
@@ -169,22 +238,31 @@ const TabSatq: React.FC = () => {
             <MiniStat label="Nuevas" value={NUM.format(preview.filas_nuevas)} color={theme.colors.alert.green} />
             <MiniStat label="Con cambios" value={NUM.format(preview.filas_actualizadas)} color={theme.colors.gold} />
             <MiniStat label="Sin cambio" value={NUM.format(preview.filas_sin_cambio)} color={theme.colors.textSecondary} />
+            {(preview.filas_repetidas_en_archivo ?? 0) > 0 && (
+              <MiniStat label="Repetidas en el archivo" value={NUM.format(preview.filas_repetidas_en_archivo ?? 0)} color={theme.colors.textSecondary} />
+            )}
           </div>
           <p style={{ margin: '0 0 12px', fontSize: '0.78rem', color: theme.colors.textSecondary }}>
             Rango de fechas: {preview.fecha_desde?.slice(0, 10) ?? '—'} a {preview.fecha_hasta?.slice(0, 10) ?? '—'} ·
             Hojas procesadas: {preview.hojas_procesadas.join(', ') || '—'}
             {preview.hojas_omitidas.length > 0 && <> · Hojas omitidas (sin las columnas esperadas): {preview.hojas_omitidas.join(', ')}</>}
           </p>
+          {(preview.filas_repetidas_en_archivo ?? 0) > 0 && (
+            <p style={{ margin: '0 0 12px', fontSize: '0.76rem', color: theme.colors.textSecondary }}>
+              El archivo repite {NUM.format(preview.filas_repetidas_en_archivo ?? 0)} operación(es) (mismo No_Operacion e
+              id_Concepto); se toma una sola vez cada una, la última que aparece.
+            </p>
+          )}
           <button
             onClick={confirmar}
-            disabled={confirmando || (preview.filas_nuevas === 0 && preview.filas_actualizadas === 0)}
+            disabled={ocupado || (preview.filas_nuevas === 0 && preview.filas_actualizadas === 0)}
             style={{
               background: theme.colors.gold, border: 'none', color: '#fff', padding: '9px 18px',
-              borderRadius: '10px', cursor: confirmando ? 'not-allowed' : 'pointer',
-              fontSize: '0.85rem', fontWeight: 700, opacity: confirmando ? 0.6 : 1,
+              borderRadius: '10px', cursor: ocupado ? 'not-allowed' : 'pointer',
+              fontSize: '0.85rem', fontWeight: 700, opacity: ocupado ? 0.6 : 1,
             }}
           >
-            {confirmando ? 'Guardando…' : `Confirmar y guardar (${NUM.format(preview.filas_nuevas + preview.filas_actualizadas)} cambio(s))`}
+            {enviando ? 'Enviando…' : `Confirmar y guardar (${NUM.format(preview.filas_nuevas + preview.filas_actualizadas)} cambio(s))`}
           </button>
           {preview.filas_nuevas === 0 && preview.filas_actualizadas === 0 && (
             <p style={{ margin: '8px 0 0', fontSize: '0.76rem', color: theme.colors.textSecondary, fontStyle: 'italic' }}>
@@ -388,7 +466,10 @@ const TabSiqroo: React.FC = () => {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+      <CargaArchivoSiqroo />
+
       <div style={{ backgroundColor: '#fff', borderRadius: '14px', border: `1px solid ${theme.colors.border}`, padding: '20px' }}>
+        <div style={{ fontSize: '0.85rem', fontWeight: 700, color: theme.colors.primaryDark, marginBottom: '10px' }}>Sincronización automática (API)</div>
         <p style={{ margin: '0 0 16px', fontSize: '0.82rem', color: theme.colors.textSecondary, lineHeight: 1.6 }}>
           Mientras el equipo de SIQROO termina su API, esta configuración puede quedar vacía o inactiva sin ningún
           problema — el botón "Sincronizar ahora" y el proceso mensual automático simplemente reportan "no
@@ -452,12 +533,157 @@ const TabSiqroo: React.FC = () => {
   );
 };
 
+// ── Carga del extracto de SIQROO (mientras no haya API) ─────────
+
+/**
+ * Mismo flujo que Reportes SATQ: analizar → ver el resumen → confirmar. El
+ * backend nunca borra filas: agrega las nuevas, completa la fecha de firma de
+ * las que no la tenían y pasa a 'Entrega' los trámites que aparecen firmados.
+ */
+const CargaArchivoSiqroo: React.FC = () => {
+  const [file, setFile] = useState<File | null>(null);
+  const [preview, setPreview] = useState<ResumenCargaSiqroo | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [confirmando, setConfirmando] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [resultado, setResultado] = useState<ResumenCargaSiqroo | null>(null);
+
+  const analizar = async () => {
+    if (!file) return;
+    setLoading(true); setError(null); setPreview(null); setResultado(null);
+    try {
+      const r = await postCargaSiqrooLineas(file, true);
+      setPreview(r.data);
+    } catch (err: any) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const confirmar = async () => {
+    if (!file) return;
+    setConfirmando(true); setError(null);
+    try {
+      const r = await postCargaSiqrooLineas(file, false);
+      setResultado(r.data);
+      setPreview(null);
+    } catch (err: any) {
+      setError(err.message);
+    } finally {
+      setConfirmando(false);
+    }
+  };
+
+  const sinCambios = preview !== null && preview.filas_nuevas === 0 && preview.filas_actualizadas === 0 && preview.tramites_a_entrega === 0;
+
+  return (
+    <>
+      <div style={{ backgroundColor: '#fff', borderRadius: '14px', border: `1px solid ${theme.colors.border}`, padding: '20px' }}>
+        <div style={{ fontSize: '0.85rem', fontWeight: 700, color: theme.colors.primaryDark, marginBottom: '10px' }}>Cargar extracto de SIQROO (Excel)</div>
+        <p style={{ margin: '0 0 12px', fontSize: '0.82rem', color: theme.colors.textSecondary, lineHeight: 1.6 }}>
+          Mientras no exista la API, sube el extracto de trámites firmados que entrega SIQROO (columnas dsnci / fcfirma /
+          nolineacaptura / importe_total / cantidadquemada / cantidadbloqueda / preciounitario / cantidad_comprada_sin_quemar).
+          No se borra nada: se agregan las filas nuevas y los trámites que aparecen firmados pasan a "Entrega".
+          Primero se muestra una previsualización — nada se guarda hasta que confirmes.
+        </p>
+        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
+          <input
+            type="file"
+            accept=".xlsx"
+            onChange={(e) => { setFile(e.target.files?.[0] ?? null); setPreview(null); setResultado(null); setError(null); }}
+            style={{ fontSize: '0.82rem' }}
+          />
+          <button
+            onClick={analizar}
+            disabled={!file || loading}
+            style={{
+              background: theme.colors.primary, border: 'none', color: '#fff', padding: '9px 18px',
+              borderRadius: '10px', cursor: !file || loading ? 'not-allowed' : 'pointer',
+              fontSize: '0.85rem', fontWeight: 700, opacity: !file || loading ? 0.5 : 1,
+            }}
+          >
+            {loading ? 'Analizando…' : 'Analizar (previsualizar)'}
+          </button>
+        </div>
+      </div>
+
+      {error && (
+        <div style={{ backgroundColor: '#FEE2E2', color: '#991B1B', padding: '12px 16px', borderRadius: '10px', fontSize: '0.85rem' }}>
+          {error}
+        </div>
+      )}
+
+      {preview && (
+        <div style={{ backgroundColor: '#FFF7ED', border: '1px solid #FED7AA', borderRadius: '14px', padding: '20px' }}>
+          <div style={{ fontSize: '0.9rem', fontWeight: 700, color: theme.colors.primaryDark, marginBottom: '12px' }}>
+            Previsualización — nada se ha guardado todavía
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '12px', marginBottom: '14px' }}>
+            <MiniStat label="Filas en el archivo" value={NUM.format(preview.filas_total)} />
+            <MiniStat label="Nuevas" value={NUM.format(preview.filas_nuevas)} color={theme.colors.alert.green} />
+            <MiniStat label="Se completan (firma)" value={NUM.format(preview.filas_actualizadas)} color={theme.colors.gold} />
+            <MiniStat label="Sin cambio" value={NUM.format(preview.filas_sin_cambio)} color={theme.colors.textSecondary} />
+            <MiniStat label="Trámites que pasan a Entrega" value={NUM.format(preview.tramites_a_entrega)} color={theme.colors.gold} />
+            <MiniStat label="Referencias SATQ que concilian" value={NUM.format(preview.referencias_satq_conciliadas)} color={theme.colors.alert.green} />
+            <MiniStat label="Trámites ligados a programa social" value={NUM.format(preview.programas_nuevos)} color={theme.colors.primary} />
+          </div>
+          <p style={{ margin: '0 0 12px', fontSize: '0.78rem', color: theme.colors.textSecondary, lineHeight: 1.6 }}>
+            Fechas de firma: {preview.fecha_desde ?? '—'} a {preview.fecha_hasta ?? '—'} ·
+            Hojas procesadas: {preview.hojas_procesadas.join(', ') || '—'}
+            {preview.hojas_omitidas.length > 0 && <> · Hojas omitidas (sin las columnas esperadas): {preview.hojas_omitidas.join(', ')}</>}
+            {preview.filas_duplicadas > 0 && <> · Repetidas en el archivo (se cuentan una vez): {NUM.format(preview.filas_duplicadas)}</>}
+            {preview.filas_sin_fecha_firma > 0 && <> · Sin fecha de firma (se ignoran): {NUM.format(preview.filas_sin_fecha_firma)}</>}
+            {preview.filas_incompletas > 0 && <> · Incompletas (se ignoran): {NUM.format(preview.filas_incompletas)}</>}
+          </p>
+          <button
+            onClick={confirmar}
+            disabled={confirmando || sinCambios}
+            style={{
+              background: theme.colors.gold, border: 'none', color: '#fff', padding: '9px 18px',
+              borderRadius: '10px', cursor: confirmando || sinCambios ? 'not-allowed' : 'pointer',
+              fontSize: '0.85rem', fontWeight: 700, opacity: confirmando || sinCambios ? 0.6 : 1,
+            }}
+          >
+            {confirmando ? 'Guardando…' : 'Confirmar y guardar'}
+          </button>
+          {sinCambios && (
+            <p style={{ margin: '8px 0 0', fontSize: '0.76rem', color: theme.colors.textSecondary, fontStyle: 'italic' }}>
+              Este archivo ya está completamente reflejado — no hay nada que confirmar.
+            </p>
+          )}
+        </div>
+      )}
+
+      {resultado && (
+        <div style={{ backgroundColor: '#F0FDF4', border: '1px solid #BBF7D0', borderRadius: '14px', padding: '20px' }}>
+          <div style={{ fontSize: '0.9rem', fontWeight: 700, color: theme.colors.textPrimary, marginBottom: '6px' }}>
+            ✓ Extracto de SIQROO guardado
+          </div>
+          <p style={{ margin: 0, fontSize: '0.82rem', color: theme.colors.textSecondary }}>
+            {NUM.format(resultado.filas_nuevas)} fila(s) nueva(s), {NUM.format(resultado.filas_actualizadas)} completada(s),
+            {' '}{NUM.format(resultado.tramites_a_entrega)} trámite(s) a Entrega — {NUM.format(resultado.referencias_satq_conciliadas)} referencia(s)
+            de SATQ ya aparecen conciliadas en los reportes.
+          </p>
+        </div>
+      )}
+    </>
+  );
+};
+
 // ── Tab: Bitácora ────────────────────────────────────────────────
 
 const TIPO_LABEL: Record<string, string> = {
   satq_ingresos: 'Reportes SATQ',
   estimacion_sefiplan: 'Estimación SEFIPLAN',
   sync_siqroo: 'Sincronización SIQROO',
+  siqroo_lineas: 'Extracto SIQROO',
+};
+
+const ESTADO_ESTILO: Record<string, { label: string; bg: string; color: string }> = {
+  exitoso: { label: 'Exitoso', bg: '#D1FAE5', color: '#065F46' },
+  omitido: { label: 'Omitido', bg: '#F3F4F6', color: '#4B5563' },
+  error:   { label: 'Error',   bg: '#FEE2E2', color: '#991B1B' },
 };
 
 const TabBitacora: React.FC = () => {
@@ -489,6 +715,7 @@ const TabBitacora: React.FC = () => {
           <option value="satq_ingresos">Reportes SATQ</option>
           <option value="estimacion_sefiplan">Estimación SEFIPLAN</option>
           <option value="sync_siqroo">Sincronización SIQROO</option>
+          <option value="siqroo_lineas">Extracto SIQROO</option>
         </select>
       </div>
 
@@ -519,13 +746,14 @@ const TabBitacora: React.FC = () => {
                   <td style={{ ...td, textAlign: 'right' }}>{f.filas_nuevas !== null ? NUM.format(f.filas_nuevas) : '—'}</td>
                   <td style={{ ...td, textAlign: 'right' }}>{f.filas_actualizadas !== null ? NUM.format(f.filas_actualizadas) : '—'}</td>
                   <td style={td}>
-                    <span style={{
-                      padding: '2px 8px', borderRadius: '10px', fontSize: '0.7rem', fontWeight: 700,
-                      backgroundColor: f.estado === 'exitoso' ? '#D1FAE5' : '#FEE2E2',
-                      color: f.estado === 'exitoso' ? '#065F46' : '#991B1B',
-                    }}>
-                      {f.estado === 'exitoso' ? 'Exitoso' : 'Error'}
-                    </span>
+                    {(() => {
+                      const e = ESTADO_ESTILO[f.estado] ?? ESTADO_ESTILO.error;
+                      return (
+                        <span style={{ padding: '2px 8px', borderRadius: '10px', fontSize: '0.7rem', fontWeight: 700, backgroundColor: e.bg, color: e.color }}>
+                          {e.label}
+                        </span>
+                      );
+                    })()}
                   </td>
                   <td style={{ ...td, maxWidth: '260px' }} title={f.detalle ?? undefined}>
                     <span style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.detalle ?? '—'}</span>

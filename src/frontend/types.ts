@@ -916,6 +916,57 @@ export interface ResumenCargaSatq {
   fecha_hasta:         string | null;
   hojas_procesadas:    string[];
   hojas_omitidas:      string[];
+  /** Filas que repiten No_Operacion + id_Concepto dentro del mismo archivo (solo carga en segundo plano). */
+  filas_repetidas_en_archivo?: number;
+}
+
+/** Espejo de ResumenCargaSiqroo del backend (src/modules/carga-datos/carga-datos.types.ts). */
+export interface ResumenCargaSiqroo {
+  dry_run:               boolean;
+  /** Filas útiles del archivo, ya sin repetidas. */
+  filas_total:           number;
+  filas_duplicadas:      number;
+  filas_sin_fecha_firma: number;
+  filas_incompletas:     number;
+  /** Filas que no existían en satq_lineas_captura y se agregan. */
+  filas_nuevas:          number;
+  /** Filas que ya existían y se completan (fecha de firma) o pasan a 'Entrega'. */
+  filas_actualizadas:    number;
+  /** Filas del archivo que ya estaban igual en la base. */
+  filas_sin_cambio:      number;
+  /** Trámites (dsnci) que estaban 'En trámite' y pasan a 'Entrega'. */
+  tramites_a_entrega:    number;
+  /** Referencias de SATQ que hoy no concilian y con esta carga pasan a 'Conciliado'. */
+  referencias_satq_conciliadas: number;
+  /** Vínculos trámite → programa social que se agregan a programa_nci. */
+  programas_nuevos:      number;
+  fecha_desde:           string | null;
+  fecha_hasta:           string | null;
+  hojas_procesadas:      string[];
+  hojas_omitidas:        string[];
+}
+
+// ── Carga de Datos: trabajos en segundo plano ──────────────────
+
+export type EstadoTrabajoCarga = 'en_cola' | 'procesando' | 'terminado' | 'error';
+export type FaseTrabajoCarga   = 'leyendo' | 'comparando' | 'guardando';
+
+/** Una carga que la API procesa fuera de la petición; la pantalla consulta su avance. */
+export interface TrabajoCarga {
+  id:                number;
+  tipo:              'satq_ingresos';
+  estado:            EstadoTrabajoCarga;
+  fase:              FaseTrabajoCarga | null;
+  /** true = solo previsualiza; false = guarda. */
+  dry_run:           boolean;
+  archivo_nombre:    string | null;
+  origen_trabajo_id: number | null;
+  filas_leidas:      number;
+  resumen:           ResumenCargaSatq | null;
+  error:             string | null;
+  creado_en:         string;
+  actualizado_en:    string;
+  terminado_en:      string | null;
 }
 
 export interface MesEstimacion {

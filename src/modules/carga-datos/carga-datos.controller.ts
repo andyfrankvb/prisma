@@ -9,15 +9,16 @@
  *  2. Estimación mensual de SEFIPLAN + lo reportado por RPP en su propio
  *     Excel → formulario simple (12 meses), no vale la pena un parser de
  *     archivo para 12 números.
- *  3. Líneas de captura de SIQROO → por ahora sigue siendo manual (ver
- *     satq_lineas_captura), la meta es que la sincronización automática de
- *     src/integraciones/siqroo.sync.ts la reemplace en cuanto SIQROO entregue
- *     su API. Aquí solo se administra la configuración (URL + API key) y el
- *     botón de "sincronizar ahora".
+ *  3. Líneas de captura de SIQROO → mientras SIQROO no entregue su API, se
+ *     sube el extracto en Excel que ellos mandan (POST /siqroo-lineas). La
+ *     meta sigue siendo que la sincronización automática de
+ *     src/integraciones/siqroo.sync.ts lo reemplace; aquí también se
+ *     administra su configuración (URL + API key) y el botón "sincronizar ahora".
  *
  * Endpoints
  * ─────────────────────────────────────────────────────────────
  *  POST /carga-datos/satq-ingresos              → subir un reporte SATQ (dry_run o confirmar)
+ *  POST /carga-datos/siqroo-lineas              → subir el extracto de SIQROO (dry_run o confirmar)
  *  GET  /carga-datos/estimacion                 → estimación SEFIPLAN de un año
  *  PUT  /carga-datos/estimacion                  → guardar la estimación de un año
  *  GET  /carga-datos/integracion-siqroo          → configuración actual (sin exponer la key)
@@ -31,9 +32,11 @@ import { db }        from '../../db';
 import { AppError }  from '../../utils/AppError';
 import { cifrar }    from '../../utils/crypto';
 import { runSiqrooSync } from '../../integraciones/siqroo.sync';
-import { ResumenCargaSatq, MesEstimacion, IntegracionSiqrooConfig } from './carga-datos.types';
+import { ubicarColumnasSatq, filaSatqDesdeExcel } from './satq-archivo';
+import { ResumenCargaSatq, ResumenCargaSiqroo, MesEstimacion, IntegracionSiqrooConfig, FilaSatqParseada } from './carga-datos.types';
+import { leerWorkbookSiqroo, delegacionPorNci, COLUMNAS_SIQROO } from './siqroo-archivo';
 
-async function requireModuloCarga(req: Request): Promise<void> {
+export async function requireModuloCarga(req: Request): Promise<void> {
   const user = req.user as any;
   if (user?.rol === 'SUPERADMIN') return;
 
@@ -49,23 +52,6 @@ async function requireModuloCarga(req: Request): Promise<void> {
 
 // ── POST /carga-datos/satq-ingresos ────────────────────────────
 
-const COLUMNAS_REQUERIDAS = ['referencia', 'nooperacion', 'fechacontable', 'municipio', 'idconcepto', 'concepto', 'importe', 'totalreferencia'];
-
-function normalizarEncabezado(v: unknown): string {
-  return String(v ?? '').trim().toLowerCase().replace(/[\s_]+/g, '');
-}
-
-interface FilaSatqParseada {
-  referencia:       string;
-  no_operacion:     string;
-  fecha_contable:   string;
-  municipio:        string;
-  id_concepto:      number;
-  concepto:         string;
-  importe:          number;
-  total_referencia: number;
-}
-
 async function parsearWorkbookSatq(buffer: Buffer): Promise<{ filas: FilaSatqParseada[]; hojasProcesadas: string[]; hojasOmitidas: string[] }> {
   const ExcelJS = (await import('exceljs')).default;
   const wb = new ExcelJS.Workbook();
@@ -76,62 +62,19 @@ async function parsearWorkbookSatq(buffer: Buffer): Promise<{ filas: FilaSatqPar
   const hojasOmitidas: string[] = [];
 
   for (const ws of wb.worksheets) {
-    const headerRow = ws.getRow(1);
-    const colIndex: Record<string, number> = {};
-    headerRow.eachCell((cell, colNumber) => {
-      colIndex[normalizarEncabezado(cell.value)] = colNumber;
-    });
-
-    const faltantes = COLUMNAS_REQUERIDAS.filter((c) => !colIndex[c]);
-    if (faltantes.length > 0) {
+    // Mismas reglas de columnas y de limpieza que la carga en segundo plano
+    // (satq-archivo.ts): un solo lugar para cambiarlas.
+    const columnas = ubicarColumnasSatq(ws.getRow(1).values as unknown[]);
+    if (!columnas) {
       hojasOmitidas.push(ws.name);
       continue;
     }
     hojasProcesadas.push(ws.name);
 
-    const cReferencia = colIndex['referencia'];
-    const cNoOperacion = colIndex['nooperacion'];
-    const cFecha = colIndex['fechacontable'];
-    const cMunicipio = colIndex['municipio'];
-    const cIdConcepto = colIndex['idconcepto'];
-    const cConcepto = colIndex['concepto'];
-    const cImporte = colIndex['importe'];
-    const cTotalReferencia = colIndex['totalreferencia'];
-
     ws.eachRow({ includeEmpty: false }, (row, rowNumber) => {
       if (rowNumber === 1) return;
-
-      // Referencia y No. de Operación se leen como TEXTO (cell.text), no
-      // como número: son códigos de hasta 17+ dígitos, más allá de los 2^53
-      // que un JS number puede representar sin perder precisión. cell.value
-      // los convertiría a number y los corrompería silenciosamente.
-      const referencia   = row.getCell(cReferencia).text?.trim();
-      // Sin ceros a la izquierda: según el formato de celda el Excel de SATQ trae el
-      // mismo no_operacion como '08010141738344' o '8010141738344', y eso duplicaba
-      // el ingreso al no chocar con la llave única (no_operacion, id_concepto).
-      const noOperacion  = row.getCell(cNoOperacion).text?.trim().replace(/^0+(?=\d)/, '');
-      if (!referencia || !noOperacion) return; // fila vacía / de relleno
-
-      const fechaValue = row.getCell(cFecha).value;
-      let fecha: string;
-      if (fechaValue instanceof Date) {
-        fecha = fechaValue.toISOString().slice(0, 10);
-      } else {
-        const texto = row.getCell(cFecha).text?.trim() ?? '';
-        const parsed = new Date(texto);
-        fecha = isNaN(parsed.getTime()) ? texto.slice(0, 10) : parsed.toISOString().slice(0, 10);
-      }
-
-      filas.push({
-        referencia,
-        no_operacion: noOperacion,
-        fecha_contable: fecha,
-        municipio: String(row.getCell(cMunicipio).value ?? '').trim(),
-        id_concepto: Number(row.getCell(cIdConcepto).value),
-        concepto: String(row.getCell(cConcepto).value ?? '').trim(),
-        importe: Number(row.getCell(cImporte).value),
-        total_referencia: Number(row.getCell(cTotalReferencia).value),
-      });
+      const fila = filaSatqDesdeExcel(row, columnas);
+      if (fila) filas.push(fila); // null = fila vacía / de relleno
     });
   }
 
@@ -242,6 +185,259 @@ export async function postSatqIngresos(
         archivo_nombre: (req as any).file?.originalname ?? null,
         estado: 'error',
         detalle: (err as any)?.message ?? 'Error desconocido al procesar el archivo',
+      });
+    } catch { /* no bloquear el error original por un fallo al loguear */ }
+    next(err);
+  }
+}
+
+// ── POST /carga-datos/siqroo-lineas ────────────────────────────
+//
+// Extracto de SIQROO en Excel → satq_lineas_captura, mientras no exista la
+// API (ver src/integraciones/siqroo.sync.ts). Todo pasa en una transacción con
+// tablas temporales: con dry_run se aplica igual, se mide el resultado y se
+// deshace; al confirmar se aplica, se registra en la bitácora y se guarda.
+//
+// Reglas (acordadas con el usuario el 2026-11-24, la base se respeta):
+//  - Nada se borra. Una fila del archivo se empareja con una de la base por
+//    (dsnci, línea de captura sin espacios, importe, precio unitario,
+//    cantidad comprada); si hay varias iguales, una a una por orden.
+//  - Fila emparejada sin fecha de firma → se completa con la del archivo
+//    (y sus cantidades quemada/bloqueada). Si ya tenía fecha, no se toca.
+//  - Fila sin pareja → se agrega.
+//  - El extracto es de trámites firmados, así que su estatus es 'Entrega'.
+//    El estatus es por trámite (dsnci): todas sus filas en la base pasan a
+//    'Entrega', como en el volcado original (nunca hay estatus mezclados).
+//  - Delegación de las filas nuevas: la que ya tenga el trámite en la base;
+//    si es nuevo, la de su número (dígitos 5-6 del NCI).
+//  - satq_lineas_captura_resumen se recalcula solo para las líneas tocadas.
+//  - programa_nci recibe los vínculos trámite → programa social de los
+//    trámites del archivo (solo agrega, como el resto).
+
+const CHUNK_SIQROO = 2000;
+
+export async function postSiqrooLineas(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    await requireModuloCarga(req);
+
+    const file = (req as any).file as Express.Multer.File | undefined;
+    if (!file) throw new AppError('Falta el archivo (campo "archivo")', 400);
+
+    const dryRun = String(req.body?.dry_run ?? 'true') !== 'false';
+
+    const lectura = await leerWorkbookSiqroo(file.buffer);
+    if (lectura.filas.length === 0) {
+      throw new AppError(
+        `No se encontraron filas válidas en el archivo (revisa que la hoja traiga las columnas ${COLUMNAS_SIQROO.join(', ')} y fecha de firma)`,
+        400,
+      );
+    }
+
+    const trx = await db.transaction();
+    try {
+      await trx.raw(`
+        CREATE TEMP TABLE tmp_siqroo_carga (
+          dsnci                        varchar(30),
+          fcfirma                      timestamp,
+          nolineacaptura               varchar(30),
+          importe_total                numeric(14,4),
+          cantidadquemada              integer,
+          cantidadbloqueda             integer,
+          preciounitario               numeric(14,4),
+          cantidad_comprada_sin_quemar integer,
+          delegacion_nci               varchar(60)
+        ) ON COMMIT DROP`);
+
+      for (let i = 0; i < lectura.filas.length; i += CHUNK_SIQROO) {
+        await trx('tmp_siqroo_carga').insert(
+          lectura.filas.slice(i, i + CHUNK_SIQROO).map((f) => ({ ...f, delegacion_nci: delegacionPorNci(f.dsnci) })),
+        );
+      }
+
+      // Emparejar cada fila del archivo con, a lo más, una fila de la base.
+      await trx.raw(`
+        CREATE TEMP TABLE tmp_siqroo_match ON COMMIT DROP AS
+        WITH a AS (
+          SELECT t.*,
+                 row_number() OVER (PARTITION BY t.dsnci, t.nolineacaptura, t.importe_total, t.preciounitario, t.cantidad_comprada_sin_quemar
+                                    ORDER BY t.fcfirma, t.cantidadquemada) AS rn
+            FROM tmp_siqroo_carga t
+        ), b AS (
+          SELECT l.id, l.dsnci, btrim(l.nolineacaptura) AS nl, l.importe_total, l.preciounitario,
+                 l.cantidad_comprada_sin_quemar, l.fcfirma AS fcfirma_actual, l.estatus_actual,
+                 row_number() OVER (PARTITION BY l.dsnci, btrim(l.nolineacaptura), l.importe_total, l.preciounitario, l.cantidad_comprada_sin_quemar
+                                    ORDER BY l.id) AS rn
+            FROM satq_lineas_captura l
+           WHERE l.dsnci IN (SELECT DISTINCT dsnci FROM tmp_siqroo_carga)
+        )
+        SELECT a.*, b.id AS id_existente, b.fcfirma_actual, b.estatus_actual
+          FROM a
+          LEFT JOIN b ON b.dsnci = a.dsnci
+                     AND b.nl = a.nolineacaptura
+                     AND b.importe_total = a.importe_total
+                     AND b.preciounitario IS NOT DISTINCT FROM a.preciounitario
+                     AND b.cantidad_comprada_sin_quemar IS NOT DISTINCT FROM a.cantidad_comprada_sin_quemar
+                     AND b.rn = a.rn`);
+
+      const conteo = (await trx.raw(`
+        SELECT COUNT(*) FILTER (WHERE id_existente IS NULL) AS nuevas,
+               COUNT(*) FILTER (WHERE id_existente IS NOT NULL
+                                  AND (fcfirma_actual IS NULL OR estatus_actual IS DISTINCT FROM 'Entrega')) AS actualizadas,
+               to_char(MIN(fcfirma), 'YYYY-MM-DD') AS fecha_desde,
+               to_char(MAX(fcfirma), 'YYYY-MM-DD') AS fecha_hasta
+          FROM tmp_siqroo_match`)).rows[0];
+
+      const tramites = (await trx.raw(`
+        SELECT COUNT(DISTINCT dsnci) AS n
+          FROM satq_lineas_captura
+         WHERE dsnci IN (SELECT DISTINCT dsnci FROM tmp_siqroo_carga)
+           AND estatus_actual IS DISTINCT FROM 'Entrega'`)).rows[0];
+
+      // Referencias de SATQ que hoy no concilian; al final se cuenta cuántas
+      // de ellas quedaron conciliadas. Se mide antes y después de aplicar (no
+      // se estima), porque una línea también concilia cuando OTRA línea de su
+      // trámite viene en el archivo, y no concilia si en la base está guardada
+      // con espacios.
+      await trx.raw(`
+        CREATE TEMP TABLE tmp_siqroo_ref_pendientes ON COMMIT DROP AS
+        SELECT DISTINCT i.referencia
+          FROM satq_ingresos i
+          LEFT JOIN satq_lineas_captura_resumen r ON r.nolineacaptura = i.referencia
+         WHERE NOT COALESCE(r.tiene_entrega, false)`);
+
+      const filasNuevas = Number(conteo.nuevas);
+      const filasActualizadas = Number(conteo.actualizadas);
+
+      // La vista previa aplica exactamente lo mismo y al final lo deshace: así
+      // lo que se muestra es lo que pasaría, no un cálculo aparte.
+      let programasNuevos = 0;
+      {
+        await trx.raw(`
+          UPDATE satq_lineas_captura l
+             SET fcfirma = m.fcfirma, cantidadquemada = m.cantidadquemada, cantidadbloqueda = m.cantidadbloqueda
+            FROM tmp_siqroo_match m
+           WHERE m.id_existente = l.id AND l.fcfirma IS NULL`);
+
+        await trx.raw(`
+          UPDATE satq_lineas_captura SET estatus_actual = 'Entrega'
+           WHERE dsnci IN (SELECT DISTINCT dsnci FROM tmp_siqroo_carga)
+             AND estatus_actual IS DISTINCT FROM 'Entrega'`);
+
+        await trx.raw(`
+          INSERT INTO satq_lineas_captura
+                 (dsnci, fcfirma, nolineacaptura, importe_total, cantidadquemada, cantidadbloqueda,
+                  preciounitario, cantidad_comprada_sin_quemar, estatus_actual, delegacion, creado_en)
+          SELECT m.dsnci, m.fcfirma, m.nolineacaptura, m.importe_total, m.cantidadquemada, m.cantidadbloqueda,
+                 m.preciounitario, m.cantidad_comprada_sin_quemar, 'Entrega', COALESCE(d.delegacion, m.delegacion_nci), now()
+            FROM tmp_siqroo_match m
+            LEFT JOIN (SELECT dsnci, MIN(delegacion) AS delegacion
+                         FROM satq_lineas_captura
+                        WHERE dsnci IN (SELECT DISTINCT dsnci FROM tmp_siqroo_carga)
+                        GROUP BY dsnci) d ON d.dsnci = m.dsnci
+           WHERE m.id_existente IS NULL`);
+
+        // Mismas reglas que el resumen original: por línea de captura, sobre
+        // TODOS sus usos (cualquier trámite), no solo los del archivo.
+        await trx.raw(`
+          INSERT INTO satq_lineas_captura_resumen
+                 (nolineacaptura, tiene_entrega, tiene_cancelada, tiene_en_tramite, delegacion, actualizado_en)
+          SELECT nolineacaptura,
+                 COALESCE(bool_or(estatus_actual = 'Entrega'), false),
+                 COALESCE(bool_or(estatus_actual = 'Cancelada por notario'), false),
+                 COALESCE(bool_or(estatus_actual = 'En trámite'), false),
+                 MIN(delegacion),
+                 now()
+            FROM satq_lineas_captura
+           WHERE nolineacaptura IN (SELECT nolineacaptura FROM satq_lineas_captura
+                                     WHERE dsnci IN (SELECT DISTINCT dsnci FROM tmp_siqroo_carga))
+           GROUP BY nolineacaptura
+          ON CONFLICT (nolineacaptura) DO UPDATE SET
+            tiene_entrega    = EXCLUDED.tiene_entrega,
+            tiene_cancelada  = EXCLUDED.tiene_cancelada,
+            tiene_en_tramite = EXCLUDED.tiene_en_tramite,
+            delegacion       = EXCLUDED.delegacion,
+            actualizado_en   = EXCLUDED.actualizado_en`);
+
+        // programa_nci (puente trámite → programa social del reporte de
+        // Programas Sociales) se llenó una sola vez en la migración
+        // 2026-09-16_programas_sociales.sql. Se le agregan los vínculos de los
+        // trámites del archivo con la misma regla de esa migración; solo se
+        // agrega (ON CONFLICT DO NOTHING), nunca se quita un vínculo existente.
+        programasNuevos = (await trx.raw(`
+          INSERT INTO programa_nci (programa, nci_rpp)
+          SELECT DISTINCT c.programa, l.dsnci
+            FROM satq_lineas_captura l
+            JOIN satq_ingresos i ON i.referencia = l.nolineacaptura
+            JOIN satq_catalogo_conceptos c ON c.id_concepto = i.id_concepto
+           WHERE c.programa <> 'Regular'
+             AND l.dsnci IN (SELECT DISTINCT dsnci FROM tmp_siqroo_carga)
+          ON CONFLICT DO NOTHING`)).rowCount ?? 0;
+      }
+
+      const referencias = (await trx.raw(`
+        SELECT COUNT(*) AS n
+          FROM tmp_siqroo_ref_pendientes p
+          JOIN satq_lineas_captura_resumen r ON r.nolineacaptura = p.referencia
+         WHERE r.tiene_entrega`)).rows[0];
+
+      if (!dryRun) {
+        await trx('carga_datos_log').insert({
+          tipo: 'siqroo_lineas',
+          usuario_id: (req.user as any)?.id,
+          archivo_nombre: file.originalname,
+          filas_nuevas: filasNuevas,
+          filas_actualizadas: filasActualizadas,
+          filas_total: lectura.filas.length,
+          fecha_desde: conteo.fecha_desde,
+          fecha_hasta: conteo.fecha_hasta,
+          estado: 'exitoso',
+          detalle: `Trámites que pasan a Entrega: ${Number(tramites.n)} · referencias SATQ que concilian: ${Number(referencias.n)}`
+            + ` · trámites ligados a programa social: ${programasNuevos}`
+            + ` · repetidas ignoradas: ${lectura.duplicadas}`
+            + (lectura.sinFechaFirma ? ` · sin fecha de firma: ${lectura.sinFechaFirma}` : '')
+            + ` · hojas: ${lectura.hojasProcesadas.join(', ')}`
+            + (lectura.hojasOmitidas.length ? ` · omitidas: ${lectura.hojasOmitidas.join(', ')}` : ''),
+        });
+        await trx.commit();
+      } else {
+        await trx.rollback();
+      }
+
+      const resumen: ResumenCargaSiqroo = {
+        dry_run:               dryRun,
+        filas_total:           lectura.filas.length,
+        filas_duplicadas:      lectura.duplicadas,
+        filas_sin_fecha_firma: lectura.sinFechaFirma,
+        filas_incompletas:     lectura.incompletas,
+        filas_nuevas:          filasNuevas,
+        filas_actualizadas:    filasActualizadas,
+        filas_sin_cambio:      lectura.filas.length - filasNuevas - filasActualizadas,
+        tramites_a_entrega:    Number(tramites.n),
+        referencias_satq_conciliadas: Number(referencias.n),
+        programas_nuevos:      programasNuevos,
+        fecha_desde:           conteo.fecha_desde,
+        fecha_hasta:           conteo.fecha_hasta,
+        hojas_procesadas:      lectura.hojasProcesadas,
+        hojas_omitidas:        lectura.hojasOmitidas,
+      };
+      res.json({ data: resumen });
+    } catch (err) {
+      if (!trx.isCompleted()) await trx.rollback();
+      throw err;
+    }
+  } catch (err) {
+    if (err instanceof AppError) { next(err); return; }
+    try {
+      await db('carga_datos_log').insert({
+        tipo: 'siqroo_lineas',
+        usuario_id: (req.user as any)?.id,
+        archivo_nombre: (req as any).file?.originalname ?? null,
+        estado: 'error',
+        detalle: (err as any)?.message ?? 'Error desconocido al procesar el archivo de SIQROO',
       });
     } catch { /* no bloquear el error original por un fallo al loguear */ }
     next(err);
