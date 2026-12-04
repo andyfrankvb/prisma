@@ -18,6 +18,7 @@ import pinoHttp from 'pino-http';
 
 import oficiosRouter        from './modules/oficialia_partes/oficios.routes';
 import folioSalidaRouter    from './modules/oficialia_partes/folios_salida/folio-salida.routes';
+import foliosOficiosRouter  from './modules/oficialia_partes/folios_salida/folios-oficios.routes';
 import usuariosRouter       from './modules/usuarios/usuarios.routes';
 import filesRouter          from './modules/files/files.routes';
 import notificacionesRouter from './modules/notificaciones/notificaciones.routes';
@@ -187,6 +188,7 @@ app.use('/api/v1/correspondencia', correspondenciaRouter);
 // autenticación para esa ruta.
 app.use('/api/v1/consultas',      consultasRouter);
 app.use('/api/v1/gestion',        gestionRouter);
+app.use('/api/v1/folios-oficios', foliosOficiosRouter);
 app.use('/api/v1',                oficiosRouter);
 app.use('/api/v1',                folioSalidaRouter);
 app.use('/api/v1/usuarios',       usuariosRouter);

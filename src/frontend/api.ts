@@ -54,6 +54,9 @@ import type {
   FolioSalida,
   PermisosFolioSalida,
   RolFormatoFolio,
+  RolFormatoEmitible,
+  MiFormatoFolio,
+  FormatoUsuarioFolio,
   FolioSalidaHistorialEntry,
   EstadoIntegracionConsultas,
   ResultadoSyncConsultas,
@@ -2069,5 +2072,62 @@ export async function getHistorialFoliosSalida(params?: { page?: number; limit?:
 
 export async function getHistorialDeFolio(folioId: number): Promise<{ data: FolioSalidaHistorialEntry[] }> {
   const res = await fetch(`${BASE}/folios-salida/${folioId}/historial`, { headers: authHeaders() });
+  return handleResponse(res);
+}
+
+// ── Folios de Oficios (generador de números de oficio, migrado de SID) ──────
+
+export async function getMiFormatoFolio(): Promise<{ data: MiFormatoFolio }> {
+  const res = await fetch(`${BASE}/folios-oficios/mi-formato`, { headers: authHeaders() });
+  return handleResponse(res);
+}
+
+export async function getFoliosOficios(params: {
+  todos?: boolean; anio?: number; search?: string; page?: number; limit?: number;
+}): Promise<{ data: FolioSalida[]; total: number; page: number; limit: number }> {
+  const qs = new URLSearchParams();
+  if (params.todos)  qs.set('todos',  'true');
+  if (params.anio)   qs.set('anio',   String(params.anio));
+  if (params.search) qs.set('search', params.search);
+  if (params.page)   qs.set('page',   String(params.page));
+  if (params.limit)  qs.set('limit',  String(params.limit));
+  const res = await fetch(`${BASE}/folios-oficios?${qs}`, { headers: authHeaders() });
+  return handleResponse(res);
+}
+
+export async function generarFolioOficio(datos: { destinatario: string; dependencia: string }): Promise<{ message: string; data: FolioSalida }> {
+  const res = await fetch(`${BASE}/folios-oficios`, {
+    method:  'POST',
+    headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+    body:    JSON.stringify(datos),
+  });
+  return handleResponse(res);
+}
+
+export async function cancelarFolioOficio(folioId: number, motivo: string): Promise<{ message: string; data: FolioSalida }> {
+  const res = await fetch(`${BASE}/folios-oficios/${folioId}/cancelar`, {
+    method:  'POST',
+    headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+    body:    JSON.stringify({ motivo }),
+  });
+  return handleResponse(res);
+}
+
+export async function getDependenciasFolio(): Promise<{ data: string[] }> {
+  const res = await fetch(`${BASE}/folios-oficios/dependencias`, { headers: authHeaders() });
+  return handleResponse(res);
+}
+
+export async function getFormatosFolio(): Promise<{ data: FormatoUsuarioFolio[] }> {
+  const res = await fetch(`${BASE}/folios-oficios/formatos`, { headers: authHeaders() });
+  return handleResponse(res);
+}
+
+export async function asignarFormatoFolio(usuarioId: number, rol_formato: RolFormatoEmitible | null): Promise<{ message: string; data: FormatoUsuarioFolio }> {
+  const res = await fetch(`${BASE}/folios-oficios/formatos/${usuarioId}`, {
+    method:  'PUT',
+    headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+    body:    JSON.stringify({ rol_formato }),
+  });
   return handleResponse(res);
 }

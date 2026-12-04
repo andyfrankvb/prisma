@@ -8,59 +8,87 @@
  * son fijas porque PRISMA es, para este módulo, la misma dependencia que SID
  * (SEGOB/DGRPPC): a diferencia de SID, no administra varias dependencias.
  *
- * El abreviado de oficina/unidad YA NO es un mapa fijo en código (ese era el
+ * La abreviatura de oficina YA NO es un mapa fijo en código (ese era el
  * problema que arrastraba SID: una oficina nueva exigía tocar el fuente). Se
- * recibe como parámetro — sale de `catalogo_unidades.codigo_folio`, la misma
- * columna que ya usa `oficios.controller.ts` para el folio de entrada
- * (ver 2026-09-10_codigo_folio_por_unidad.sql).
+ * recibe como parámetro — sale de `catalogo_unidades.abreviatura_folio_salida`
+ * (DRPPCOPB, DRPPCBJZ…), ver 2026-11-27_folios_oficios.sql.
  */
-import type { RolFormatoFolio } from './folio-salida.types';
+import type { RolFormatoEmitible } from './folio-salida.types';
 
 export const CABEZA_SECTOR = 'SEGOB';
 export const DEPENDENCIA   = 'DGRPPC';
 
+/** Zona horaria del RPPC: el año y el mes del folio salen de aquí, no del reloj del servidor. */
+export const ZONA_HORARIA_FOLIO = 'America/Cancun';
+
 const MESES_ROMANO = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
 
-/** Mes actual en números romanos, como lo pintan los folios (I..XII). */
-export function mesRomanoActual(fecha: Date = new Date()): string {
-  return MESES_ROMANO[fecha.getMonth() + 1];
-}
-
-export interface DatosFormatoFolio {
-  consecutivo:    number;
-  anio:           number;
-  mesRomano:      string;
-  /** catalogo_unidades.codigo_folio de la unidad "Dirección Jurídica". Requerido para DIRECTOR_JURIDICO. */
-  codigoUnidad?:  string;
+export interface FechaFolio {
+  anio:      number;
+  mes:       number;
+  mesRomano: string;
 }
 
 /**
- * Arma el texto del folio según la plantilla del rol.
- *
- *   JURIDICO:           SEGOB/DGRPPC/{consecutivo4}/{mes}/{año}
- *   DIRECTOR_JURIDICO:  SEGOB/DGRPPC/{codigoUnidad}/DJ/{consecutivo4}/{mes}/{año}
- *
- * Los demás roles que SID sabía formatear (RRHH, Delegación, Administrador) no
- * tienen todavía un flujo equivalente en Oficialía de Partes — quedan fuera de
- * este formateador a propósito, y no se generan folios nuevos con ellos.
+ * Año y mes (en romano) de una fecha, vistos en America/Cancun. Así el folio
+ * de las 23:30 del 31 de diciembre sale con ese año aunque el servidor esté
+ * en UTC, y el de las 00:05 del 4 de enero de 2027 ya sale con 2027.
  */
-export function formatearFolioSalida(
-  rol: Extract<RolFormatoFolio, 'JURIDICO' | 'DIRECTOR_JURIDICO'>,
-  datos: DatosFormatoFolio,
-): string {
-  const consecutivo = String(datos.consecutivo).padStart(4, '0');
+export function fechaFolio(fecha: Date = new Date()): FechaFolio {
+  const partes = new Intl.DateTimeFormat('en-CA', {
+    timeZone: ZONA_HORARIA_FOLIO, year: 'numeric', month: 'numeric',
+  }).formatToParts(fecha);
+  const anio = Number(partes.find((p) => p.type === 'year')?.value);
+  const mes  = Number(partes.find((p) => p.type === 'month')?.value);
+  return { anio, mes, mesRomano: MESES_ROMANO[mes] };
+}
+
+/** Mes actual en números romanos, como lo pintan los folios (I..XII). */
+export function mesRomanoActual(fecha: Date = new Date()): string {
+  return fechaFolio(fecha).mesRomano;
+}
+
+/** Los formatos que llevan la abreviatura de oficina. */
+export function formatoUsaAbreviatura(rol: RolFormatoEmitible): boolean {
+  return rol === 'DIRECTOR_JURIDICO' || rol === 'DELEGACION';
+}
+
+export interface DatosFormatoFolio {
+  /** Número o, para un ejemplo, el texto que lo sustituye (p. ej. '####'). */
+  consecutivo:  number | string;
+  anio:         number;
+  mesRomano:    string;
+  /** catalogo_unidades.abreviatura_folio_salida. Requerida para DIRECTOR_JURIDICO y DELEGACION. */
+  abreviatura?: string | null;
+}
+
+/**
+ * Arma el texto del folio según la plantilla del rol (las mismas de SID):
+ *
+ *   JURIDICO:           SEGOB/DGRPPC/{####}/{mes}/{año}
+ *   DIRECTOR_JURIDICO:  SEGOB/DGRPPC/{abreviatura}/DJ/{####}/{mes}/{año}
+ *   RECURSOS_HUMANOS:   SEGOB/DGRPPC/DRH/{####}/{mes}/{año}
+ *   DELEGACION:         SEGOB/DGRPPC/{abreviatura}/{####}/{mes}/{año}
+ */
+export function formatearFolioSalida(rol: RolFormatoEmitible, datos: DatosFormatoFolio): string {
+  const consecutivo = typeof datos.consecutivo === 'number'
+    ? String(datos.consecutivo).padStart(4, '0')
+    : datos.consecutivo;
+  const cola = `${consecutivo}/${datos.mesRomano}/${datos.anio}`;
+
+  if (formatoUsaAbreviatura(rol) && !datos.abreviatura) {
+    throw new Error(`La abreviatura de oficina es requerida para el formato ${rol}`);
+  }
 
   switch (rol) {
     case 'JURIDICO':
-      return `${CABEZA_SECTOR}/${DEPENDENCIA}/${consecutivo}/${datos.mesRomano}/${datos.anio}`;
-
-    case 'DIRECTOR_JURIDICO': {
-      if (!datos.codigoUnidad) {
-        throw new Error('codigoUnidad es requerido para el formato DIRECTOR_JURIDICO');
-      }
-      return `${CABEZA_SECTOR}/${DEPENDENCIA}/${datos.codigoUnidad}/DJ/${consecutivo}/${datos.mesRomano}/${datos.anio}`;
-    }
-
+      return `${CABEZA_SECTOR}/${DEPENDENCIA}/${cola}`;
+    case 'DIRECTOR_JURIDICO':
+      return `${CABEZA_SECTOR}/${DEPENDENCIA}/${datos.abreviatura}/DJ/${cola}`;
+    case 'RECURSOS_HUMANOS':
+      return `${CABEZA_SECTOR}/${DEPENDENCIA}/DRH/${cola}`;
+    case 'DELEGACION':
+      return `${CABEZA_SECTOR}/${DEPENDENCIA}/${datos.abreviatura}/${cola}`;
     default: {
       const _exhaustivo: never = rol;
       throw new Error(`Rol de formato no soportado: ${_exhaustivo}`);

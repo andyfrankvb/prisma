@@ -1269,11 +1269,17 @@ export interface TicketListResponse {
 // No confundir con `Oficio.folio`, que es el número de control de ENTRADA.
 
 export type EstatusFolioSalida = 'RESERVADO' | 'ASIGNADO' | 'CANCELADO';
-export type RolFormatoFolio    = 'JURIDICO' | 'DIRECTOR_JURIDICO' | 'LEGACY';
+export type RolFormatoFolio    = 'JURIDICO' | 'DIRECTOR_JURIDICO' | 'RECURSOS_HUMANOS' | 'DELEGACION' | 'LEGACY';
+/** Formatos con los que se emite un folio nuevo (LEGACY es solo lo migrado de SID). */
+export type RolFormatoEmitible = Exclude<RolFormatoFolio, 'LEGACY'>;
 
 export interface FolioSalida {
   id:                   number;
   oficio_id:            number | null;
+  /** Solo en folios sin oficio (módulo Folios de Oficios) o migrados de SID. */
+  destinatario?:        string | null;
+  dependencia_destino?: string | null;
+  abreviatura?:         string | null;
   consecutivo:          number;
   folio_formateado:     string;
   rol_formato:          RolFormatoFolio;
@@ -1300,6 +1306,46 @@ export interface PermisosFolioSalida {
   puede_formalizar: boolean;
   puede_cancelar:   boolean;
 }
+
+// ── Folios de Oficios (generador de números de oficio, migrado de SID) ──────
+
+/** De dónde sale el formato: la unidad de la persona o una asignación del administrador. */
+export type OrigenFormatoFolio = 'unidad' | 'asignado';
+
+/** Formato de quien entra al módulo y cómo saldría su siguiente folio. */
+export interface MiFormatoFolio {
+  rol_formato:    RolFormatoEmitible;
+  origen_formato: OrigenFormatoFolio;
+  abreviatura:    string | null;
+  ejemplo:        string | null;
+  motivo_bloqueo: string | null;
+  es_admin:       boolean;
+}
+
+/** Formato asignado a una persona (pantalla del administrador). */
+export interface FormatoUsuarioFolio {
+  usuario_id:     number;
+  usuario_nombre: string;
+  usuario_login:  string;
+  unidad_nombre:  string;
+  abreviatura:    string | null;
+  /** El formato con el que genera: el asignado o, si no tiene, el de su unidad. */
+  rol_formato:    RolFormatoEmitible;
+  /** El asignado a mano por el administrador; null = usa el de su unidad. */
+  rol_asignado:   RolFormatoEmitible | null;
+  origen_formato: OrigenFormatoFolio;
+  ejemplo:        string | null;
+  motivo_bloqueo: string | null;
+  tiene_modulo:   boolean;
+}
+
+export const ROL_FORMATO_FOLIO_LABEL: Record<RolFormatoFolio, string> = {
+  JURIDICO:          'Jurídico (general)',
+  DIRECTOR_JURIDICO: 'Director Jurídico (DJ)',
+  RECURSOS_HUMANOS:  'Recursos Humanos (DRH)',
+  DELEGACION:        'Delegación',
+  LEGACY:            'Histórico (SID)',
+};
 
 export type EventoHistorialFolio = 'RESERVADO' | 'ASIGNADO' | 'CANCELADO' | 'MIGRADO_SID';
 

@@ -80,7 +80,7 @@ async function main() {
 
   for (;;) {
     const { rows } = await origen.query(
-      `SELECT folio_id, num_folio, usuario_id, fecha_hora, folio_generado
+      `SELECT folio_id, num_folio, usuario_id, fecha_hora, folio_generado, destinatario, dependencia
          FROM folios
         WHERE folio_id > $1
         ORDER BY folio_id
@@ -98,12 +98,19 @@ async function main() {
         if (consecutivo > maxNumFolioVisto) maxNumFolioVisto = consecutivo;
 
         const res = await destino.query(
+          // Destinatario y dependencia (2026-11-27_folios_oficios.sql): si la
+          // fila ya estaba migrada sin ellos, solo se completan los vacíos.
           `INSERT INTO folios_salida
              (oficio_id, consecutivo, folio_formateado, rol_formato, anio, mes_romano,
-              estatus, es_legacy, origen_sid_tabla, origen_sid_id, creado_en)
-           VALUES (NULL, $1, $2, 'LEGACY', $3, $4, 'ASIGNADO', TRUE, 'folios', $5, $6)
-           ON CONFLICT (origen_sid_tabla, origen_sid_id) WHERE es_legacy DO NOTHING`,
-          [consecutivo, fila.folio_generado, anio, mesRomano, fila.folio_id, fila.fecha_hora ?? new Date()],
+              estatus, es_legacy, origen_sid_tabla, origen_sid_id, creado_en,
+              destinatario, dependencia_destino)
+           VALUES (NULL, $1, $2, 'LEGACY', $3, $4, 'ASIGNADO', TRUE, 'folios', $5, $6, $7, $8)
+           ON CONFLICT (origen_sid_tabla, origen_sid_id) WHERE es_legacy DO UPDATE
+             SET destinatario        = COALESCE(folios_salida.destinatario, EXCLUDED.destinatario),
+                 dependencia_destino = COALESCE(folios_salida.dependencia_destino, EXCLUDED.dependencia_destino)
+           WHERE folios_salida.destinatario IS NULL OR folios_salida.dependencia_destino IS NULL`,
+          [consecutivo, fila.folio_generado, anio, mesRomano, fila.folio_id, fila.fecha_hora ?? new Date(),
+           fila.destinatario?.trim() || null, fila.dependencia?.trim() || null],
         );
         insertadas += res.rowCount;
       } catch (e) {
@@ -165,7 +172,11 @@ async function main() {
   }
   console.log(`✅ registros — leídos: ${leidasReg} · insertados: ${insertadasReg} · errores: ${erroresReg}`);
 
-  // ── 3) Reconciliar el contador global ──────────────────────────────────────
+  // ── 3) Reconciliar el contador global (histórico) ──────────────────────────
+  // Desde 2026-11-27_folios_oficios.sql el consecutivo es POR AÑO
+  // (folio_salida_secuencia) y ya cuenta solo los folios de SID del mismo año:
+  // 2027 arranca en 0001 sin hacer nada aquí. Esta secuencia global ya no la
+  // usa el servicio; se sigue ajustando solo para no cambiar el script.
   // El siguiente folio que emita PRISMA en vivo debe ser maxNumFolioVisto + 1,
   // igual que SID hacía con MAX(num_folio)+1. Se toma del MAYOR num_folio leído
   // en esta corrida (no de lo ya insertado antes), para que una corrida parcial

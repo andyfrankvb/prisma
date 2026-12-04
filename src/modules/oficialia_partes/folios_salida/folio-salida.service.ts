@@ -9,22 +9,25 @@
 import type { Knex } from 'knex';
 import { db }        from '../../../db';
 import { AppError }  from '../../../utils/AppError';
-import { formatearFolioSalida, mesRomanoActual } from './folio-salida.formatter';
+import { fechaFolio, formatearFolioSalida } from './folio-salida.formatter';
 import type {
   FolioSalidaDTO,
   FolioSalidaHistorialDTO,
   RolFormatoFolio,
 } from './folio-salida.types';
 
-interface UsuarioAuth {
+export interface UsuarioAuth {
   id:   number;
   rol:  string;
 }
 
-function mapRow(row: any): FolioSalidaDTO {
+export function mapRow(row: any): FolioSalidaDTO {
   return {
     id:                     row.id,
     oficio_id:              row.oficio_id,
+    destinatario:           row.destinatario ?? null,
+    dependencia_destino:    row.dependencia_destino ?? null,
+    abreviatura:            row.abreviatura ?? null,
     consecutivo:            row.consecutivo,
     folio_formateado:       row.folio_formateado,
     rol_formato:            row.rol_formato,
@@ -47,7 +50,7 @@ function mapRow(row: any): FolioSalidaDTO {
   };
 }
 
-const SELECT_CON_NOMBRES = (qb: Knex.QueryBuilder) =>
+export const SELECT_CON_NOMBRES = (qb: Knex.QueryBuilder) =>
   qb
     .select('folios_salida.*')
     .select(db.raw('reservado_u.nombre as reservado_por_nombre'))
@@ -55,26 +58,50 @@ const SELECT_CON_NOMBRES = (qb: Knex.QueryBuilder) =>
     .leftJoin('usuarios as reservado_u', 'reservado_u.id', 'folios_salida.reservado_por_id')
     .leftJoin('usuarios as asignado_u', 'asignado_u.id', 'folios_salida.asignado_por_id');
 
-/** El código de unidad que exige la plantilla DIRECTOR_JURIDICO (catalogo_unidades.codigo_folio). */
-async function codigoUnidadJuridica(trx: Knex.Transaction): Promise<string> {
+/**
+ * La abreviatura de oficina que lleva la plantilla DIRECTOR_JURIDICO cuando el
+ * folio sale de un oficio: la de la Dirección Jurídica
+ * (catalogo_unidades.abreviatura_folio_salida — DRPPCOPB, igual que en SID).
+ */
+async function abreviaturaUnidadJuridica(trx: Knex.Transaction): Promise<string> {
   const unidad = await trx('catalogo_unidades')
     .where('tipo', 'DIRECCION')
     .andWhere('activo', true)
     .whereRaw("translate(lower(nombre),'áéíóú','aeiou') LIKE '%juridic%'")
-    .select('codigo_folio')
+    .select('abreviatura_folio_salida')
     .first();
-  if (!unidad?.codigo_folio) {
-    throw new AppError('No se encontró el código de folio de la Dirección Jurídica en catalogo_unidades', 500);
+  if (!unidad?.abreviatura_folio_salida) {
+    throw new AppError('La Dirección Jurídica no tiene abreviatura de folio (catalogo_unidades.abreviatura_folio_salida)', 500);
   }
-  return unidad.codigo_folio;
+  return unidad.abreviatura_folio_salida;
 }
 
-async function siguienteConsecutivo(trx: Knex.Transaction): Promise<number> {
-  const { rows } = await trx.raw(`SELECT nextval('folio_salida_consecutivo_seq') AS n`);
-  return Number(rows[0].n);
+/**
+ * Siguiente consecutivo del AÑO dado — uno solo para todos los formatos, como
+ * en SID, pero reiniciado cada año: el primer folio de 2027 es el 0001.
+ *
+ * Un renglón por año en `folio_salida_secuencia`, incrementado con un upsert:
+ * el candado del renglón serializa a dos personas que generen al mismo tiempo
+ * (SID usaba MAX()+1 y podía repetir número). El GREATEST contra lo que ya hay
+ * en `folios_salida` para ese año cubre los folios migrados de SID del mismo
+ * año (tabla `folios`; `registros` trae otra numeración y no cuenta). Un número
+ * cancelado no se reutiliza: el contador solo sube.
+ */
+export async function siguienteConsecutivo(trx: Knex.Transaction, anio: number): Promise<number> {
+  const maximoUsado = `(SELECT COALESCE(MAX(consecutivo), 0) FROM folios_salida
+                         WHERE anio = :anio AND (NOT es_legacy OR origen_sid_tabla = 'folios'))`;
+  const { rows } = await trx.raw(
+    `INSERT INTO folio_salida_secuencia (anio, ultimo)
+     VALUES (:anio, ${maximoUsado} + 1)
+     ON CONFLICT (anio) DO UPDATE
+       SET ultimo = GREATEST(folio_salida_secuencia.ultimo, ${maximoUsado}) + 1
+     RETURNING ultimo`,
+    { anio },
+  );
+  return Number(rows[0].ultimo);
 }
 
-async function registrarHistorial(
+export async function registrarHistorial(
   trx: Knex.Transaction,
   folioSalidaId: number,
   oficioId: number | null,
@@ -116,11 +143,10 @@ export async function reservarFolioSalida(
       throw new AppError(`Este oficio ya tiene un folio de salida (${existente.folio_formateado})`, 409);
     }
 
-    const consecutivo = await siguienteConsecutivo(trx);
-    const anio        = new Date().getFullYear();
-    const mesRomano   = mesRomanoActual();
-    const codigoUnidad = rolFormato === 'DIRECTOR_JURIDICO' ? await codigoUnidadJuridica(trx) : undefined;
-    const folioFormateado = formatearFolioSalida(rolFormato, { consecutivo, anio, mesRomano, codigoUnidad });
+    const { anio, mesRomano } = fechaFolio();
+    const abreviatura = rolFormato === 'DIRECTOR_JURIDICO' ? await abreviaturaUnidadJuridica(trx) : null;
+    const consecutivo = await siguienteConsecutivo(trx, anio);
+    const folioFormateado = formatearFolioSalida(rolFormato, { consecutivo, anio, mesRomano, abreviatura });
 
     const [{ id }] = await trx('folios_salida')
       .insert({
@@ -130,6 +156,7 @@ export async function reservarFolioSalida(
         rol_formato:      rolFormato,
         anio,
         mes_romano:       mesRomano,
+        abreviatura,
         estatus:          'RESERVADO',
         reservado_por_id: usuario.id,
         reservado_en:     new Date(),
