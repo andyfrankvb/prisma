@@ -219,7 +219,16 @@ export async function listarLibros(req: Request, res: Response, next: NextFuncti
     const campanias = typeof req.query.campanias === 'string'
       ? req.query.campanias.split(',').map((c) => c.trim()).filter(Boolean)
       : undefined;
-    res.json({ data: await tomosService.listarLibros(delegacionId, seccionId, tomoQuery, campanias) });
+    const libros = await tomosService.listarLibros(delegacionId, seccionId, tomoQuery, campanias);
+    // El dictamen del proveedor lleva el mismo permiso que las observaciones:
+    // sin él se sabe que no hay páginas, pero no lo que dijo el proveedor.
+    const puedeVerlas = await puedeVerObservaciones(user);
+    res.json({
+      data: puedeVerlas ? libros : libros.map((l) => ({
+        ...l,
+        notas_sin_archivo: (l.notas_sin_archivo ?? []).map((n) => ({ ...n, estatus: null, observaciones: null })),
+      })),
+    });
   } catch (err) { next(err); }
 }
 

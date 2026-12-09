@@ -86,16 +86,41 @@ END $$;
 --
 --  · Delegación: de la RUTA, no de la oficina. El proveedor organiza su entrega
 --    por delegación y es la carpeta la que manda sobre dónde vive el documento.
+-- Inscripciones que ya existen, indexadas sin distinguir mayúsculas. El
+-- proveedor escribe a veces la letra del tomo en otra caja que el SID
+-- (`XXVB-01-04-01_02-0002` contra `XXVb-01-04-01_02-0002`): es el mismo
+-- documento, y sin esto ganaba una imagen pero también un segundo renglón de
+-- inscripción con el nombre del proveedor.
+CREATE TEMP TABLE insc_existentes ON COMMIT DROP AS
+SELECT DISTINCT ON (lower(asignacion)) lower(asignacion) AS clave, asignacion, foja_id
+  FROM visor_inscripciones
+ ORDER BY lower(asignacion), id;
+CREATE INDEX ON insc_existentes (clave);
+
 CREATE TEMP TABLE pemr_norm ON COMMIT DROP AS
 SELECT
   p.campania,
-  p.asignacion,
+  coalesce(e.asignacion, v.asignacion)                            AS asignacion,
   btrim(p.tomo)                                                   AS numero_romano,
-  coalesce(btrim(p.volumen), '')                                  AS volumen,
+  v.volumen,
   (regexp_match(p.asignacion, '^[^-]*-([0-9]+)-'))[1]::int        AS seccion_num,
-  (string_to_array(p.asignacion, '-'))[array_length(string_to_array(p.asignacion, '-'), 1) - 2] AS oficina_codigo,
-  (string_to_array(p.asignacion, '-'))[array_length(string_to_array(p.asignacion, '-'), 1)]     AS inscripcion_texto,
-  substring(p.ruta_storage from '(?:Inscripciones|Libros)/([^/]+)/') AS delegacion,
+  -- Primero por el patrón completo `-SS-OO-VV_VV-INSC`: PEMR 2025 trae 76
+  -- rangos escritos con guion (`CCIX-01-01-01_02-0093-0094`) y contar desde la
+  -- derecha tomaba el volumen por oficina y creaba tomos que no existen. Si el
+  -- nombre no sigue el patrón, se cae a la cuenta desde la derecha de siempre.
+  coalesce((regexp_match(p.asignacion, '-[0-9]{2}-([0-9]{2})-[0-9]{2}_[0-9]{2}-(.+)$'))[1],
+           (string_to_array(p.asignacion, '-'))[array_length(string_to_array(p.asignacion, '-'), 1) - 2]) AS oficina_codigo,
+  coalesce((regexp_match(p.asignacion, '-[0-9]{2}-([0-9]{2})-[0-9]{2}_[0-9]{2}-(.+)$'))[2],
+           (string_to_array(p.asignacion, '-'))[array_length(string_to_array(p.asignacion, '-'), 1)])     AS inscripcion_texto,
+  -- El proveedor nombra la carpeta por MUNICIPIO y el Visor por DELEGACIÓN:
+  -- PEMR 2025 entrega Chetumal en "Othón P. Blanco". Sin traducirlo, la carga
+  -- crearía una quinta delegación con tomos duplicados de los de Chetumal.
+  CASE lower(substring(p.ruta_storage from '(?:Inscripciones|Libros)/([^/]+)/'))
+    WHEN 'othón p. blanco' THEN 'Chetumal'
+    WHEN 'benito juárez'   THEN 'Cancun'
+    WHEN 'solidaridad'     THEN 'Playa del Carmen'
+    ELSE substring(p.ruta_storage from '(?:Inscripciones|Libros)/([^/]+)/')
+  END                                                             AS delegacion,
   nullif(btrim(p.estatus), '')                                    AS estatus,
   nullif(btrim(p.observaciones), '')                              AS observaciones,
   p.ruta_storage,
@@ -108,8 +133,36 @@ SELECT
   -- proveedor lo entregue en la carpeta de Cozumel. Sin esto se crearía un
   -- segundo tomo y el mismo documento quedaría partido en dos delegaciones en
   -- vez de ganar una versión.
-  (SELECT ins.foja_id FROM visor_inscripciones ins WHERE ins.asignacion = p.asignacion) AS foja_existente
+  e.foja_id                                                       AS foja_existente
   FROM pemr_carga p
+  -- ── Volumen: manda la CARPETA del proveedor ──────────────────────────
+  -- El volumen viene en tres lugares que no siempre coinciden: la columna
+  -- VOLUMEN del Excel, la carpeta (`0060_LX_02_02`) y el nombre del archivo
+  -- (`LX-01-04-01_02-0100.pdf`). En PEMR 2025, de 97,400 inscripciones:
+  --   · 12,700 con Excel = carpeta y el NOMBRE distinto; el SID tiene 3,502 de
+  --     ellas con el volumen de la carpeta y solo 434 con el del nombre;
+  --   · 53 con nombre = carpeta y el EXCEL distinto (CXLVII 01_02 listado como
+  --     01_01, que colgaba el documento de otra inscripción del SID).
+  -- La carpeta está del lado de la mayoría en ambos casos. Tomar el Excel
+  -- pegaba documentos ajenos; tomar el nombre partía 12,700 en tomos de más.
+  --
+  -- La asignación se reescribe con ese volumen, para que la inscripción sea
+  -- UNA aunque el proveedor la haya nombrado con otro: si el SID ya la tiene,
+  -- la imagen nueva se cuelga de la suya en vez de crear un segundo renglón.
+  -- La ruta del PDF no se toca: sigue siendo la del archivo tal como está.
+  -- Sin carpeta reconocible se usa el Excel, como antes.
+  CROSS JOIN LATERAL (
+    SELECT coalesce(
+             substring(p.ruta_storage from '/[0-9]+[A-Za-z]?_[^/_]+_([0-9]{2}_[0-9]{2})/[^/]+$'),
+             btrim(p.volumen), '') AS vol
+  ) c
+  CROSS JOIN LATERAL (
+    SELECT c.vol AS volumen,
+           CASE WHEN c.vol ~ '^[0-9]{2}_[0-9]{2}$'
+                THEN regexp_replace(p.asignacion, '(-[0-9]{2}-[0-9]{2}-)[0-9]{2}_[0-9]{2}-', '\1' || c.vol || '-')
+                ELSE p.asignacion END AS asignacion
+  ) v
+  LEFT JOIN insc_existentes e ON e.clave = lower(v.asignacion)
  WHERE p.ruta_storage IS NOT NULL
    AND btrim(coalesce(p.tomo, '')) <> ''
    AND (regexp_match(p.asignacion, '^[^-]*-([0-9]+)-'))[1] IS NOT NULL;

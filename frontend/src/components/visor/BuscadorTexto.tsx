@@ -16,6 +16,7 @@
 import React from 'react';
 import { Icono } from '../Icono';
 import { theme } from '../../theme';
+import { etiquetaSeccion } from '../../utils/etiquetaSeccion';
 import * as s from './estilosSid';
 import type { VisorResultadoTexto } from '../../types';
 
@@ -114,7 +115,7 @@ export const BuscadorTexto: React.FC<Props> = ({
                   {r.asignacion ?? `Tomo ${r.numero_romano} · foja ${r.numero_foja}`}
                 </strong>
                 <span style={s.badge(theme.colors.background, theme.colors.textSecondary)}>
-                  {r.delegacion} · Sección {r.seccion_numero}
+                  {r.delegacion} · {etiquetaSeccion(r.seccion_numero, r.seccion_nombre)}
                 </span>
                 <span style={s.badge(theme.colors.background, theme.colors.textSecondary)}>
                   {r.campania_nombre ?? r.version}

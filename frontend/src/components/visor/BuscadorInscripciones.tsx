@@ -12,7 +12,7 @@ import { Icono } from '../Icono';
 import { theme } from '../../theme';
 import * as s from './estilosSid';
 import type { VisorDelegacion, VisorSeccion, VisorInscripcionConTomo } from '../../types';
-import { etiquetaInscripcion } from './etiquetas';
+import { etiquetaInscripcion, textoDictamen } from './etiquetas';
 
 interface Props {
   delegaciones: VisorDelegacion[];
@@ -108,6 +108,24 @@ export const BuscadorInscripciones: React.FC<Props> = ({
             <Fila etiqueta="Inscripción" valor={etiquetaInscripcion(seleccionada)} />
             <Fila etiqueta="Archivo" valor={seleccionada.asignacion} />
             {seleccionada.observaciones && <Fila etiqueta="Observaciones" valor={seleccionada.observaciones} />}
+            {/* Lo que dictaminó el proveedor cuando no entregó archivo. */}
+            {(seleccionada.digitalizaciones ?? []).filter((d) => d.sin_archivo).map((d) => (
+              <div
+                key={`${d.clave}-sin-archivo`}
+                style={{
+                  marginTop: '4px', padding: '8px 10px', borderRadius: theme.radius.md,
+                  background: `${theme.colors.alert.yellow}18`, border: `1px solid ${theme.colors.alert.yellow}55`,
+                }}
+              >
+                <div style={{ fontWeight: 700, color: theme.colors.textPrimary, marginBottom: '2px' }}>
+                  <Icono nombre="alerta" inline size={12} color={theme.colors.alert.yellow} />
+                  {d.nombre}: sin archivo
+                </div>
+                <div style={{ color: theme.colors.textPrimary }}>
+                  {textoDictamen(d.estatus, d.observaciones) || 'El proveedor no entregó archivo de esta inscripción.'}
+                </div>
+              </div>
+            ))}
           </div>
         )}
 

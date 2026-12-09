@@ -8,6 +8,7 @@
  * desde el import (ver db/import-visor-visar-testdata.mjs); aquí solo se
  * consulta.
  */
+import { filtrarTomoExacto } from './filtro-tomo';
 import { db } from '../../../db';
 import type { VisorInscripcion, VisorInscripcionConTomo } from '../visor.types';
 
@@ -52,12 +53,22 @@ export async function buscarInscripciones(filtros: FiltrosBusquedaInscripciones)
       // anotaciones marginales de la foja 2", es decir que el archivo digital
       // no refleja el libro físico. Quien revisa una lista de inscripciones
       // necesita verlo antes de elegir cuál abrir, no después.
+      //
+      // También entra lo que el proveedor dictaminó sin entregar archivo
+      // (INEXISTENTE, "documento físico no localizado"…), marcado con
+      // `sin_archivo`: no hay qué abrir, pero quien busca la inscripción tiene
+      // que leer por qué no está.
       db.raw(`(
-        SELECT coalesce(json_agg(x ORDER BY x.orden), '[]'::json) FROM (
-          SELECT c.clave, c.nombre, c.anio, c.orden, im.estatus, im.observaciones
+        SELECT coalesce(json_agg(x ORDER BY x.orden, x.sin_archivo), '[]'::json) FROM (
+          SELECT c.clave, c.nombre, c.anio, c.orden, im.estatus, im.observaciones, false AS sin_archivo
             FROM visor_imagenes_foja im
             JOIN visor_campanias     c ON c.clave = im.version
            WHERE im.foja_id = i.foja_id
+          UNION ALL
+          SELECT c.clave, c.nombre, c.anio, c.orden, n.estatus, n.observaciones, true AS sin_archivo
+            FROM visor_notas_sin_archivo n
+            JOIN visor_campanias         c ON c.clave = n.campania
+           WHERE n.inscripcion_id = i.id
         ) x
       ) as digitalizaciones`),
     )
@@ -75,14 +86,23 @@ export async function buscarInscripciones(filtros: FiltrosBusquedaInscripciones)
   // documento de ninguna de ellas. No oculta las demás campañas de las que sí
   // entran: una inscripción que está en dos sigue mostrando las dos.
   if (filtros.campanias?.length) {
-    query = query.whereExists(function () {
-      this.select(db.raw('1'))
-        .from('visor_imagenes_foja as im2')
-        .whereRaw('im2.foja_id = i.foja_id')
-        .whereIn('im2.version', filtros.campanias!);
+    const campanias = filtros.campanias;
+    query = query.where(function () {
+      this.whereExists(function () {
+        this.select(db.raw('1'))
+          .from('visor_imagenes_foja as im2')
+          .whereRaw('im2.foja_id = i.foja_id')
+          .whereIn('im2.version', campanias);
+      }).orWhereExists(function () {
+        // Las que esa campaña dictaminó sin archivo también son "de" ella.
+        this.select(db.raw('1'))
+          .from('visor_notas_sin_archivo as n2')
+          .whereRaw('n2.inscripcion_id = i.id')
+          .whereIn('n2.campania', campanias);
+      });
     });
   }
-  if (filtros.tomoQuery?.trim()) query = query.andWhereRaw('UPPER(t.numero_romano) LIKE UPPER(?)', [`%${filtros.tomoQuery.trim()}%`]);
+  query = filtrarTomoExacto(query, filtros.tomoQuery);
 
   const insc = filtros.inscripcion?.trim();
   if (insc) {

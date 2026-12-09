@@ -40,6 +40,8 @@ export interface ResultadoBusquedaTexto {
   volumen:          string | null;
   delegacion:       string;
   seccion_numero:   number;
+  /** Nombre de la sección; para los grupos sin número ("Cancelaciones") es lo que se muestra. */
+  seccion_nombre:   string;
   /** La asignación cuando la foja es una inscripción; nula si es página de libro. */
   asignacion:       string | null;
   version:          string;
@@ -72,7 +74,7 @@ export async function buscarEnTranscripciones(
     .select(
       't.foja_id', 'f.tomo_id', 'f.numero_foja',
       'tm.numero_romano', 'tm.volumen',
-      'd.nombre as delegacion', 's.numero as seccion_numero',
+      'd.nombre as delegacion', 's.numero as seccion_numero', 's.nombre as seccion_nombre',
       'i.asignacion',
       't.version', 'c.nombre as campania_nombre',
       db.raw(

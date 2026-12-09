@@ -27,3 +27,16 @@ export function etiquetaInscripcion(
   const texto = insc.numero_inscripcion_texto?.replace(/[._]+$/, '').trim();
   return texto ? texto : String(insc.numero_inscripcion).padStart(4, '0');
 }
+
+/**
+ * El dictamen del proveedor en una línea: estatus y observaciones, sin
+ * repetir cuando dicen lo mismo (en varios listados ambas columnas traen
+ * "INEXISTENTE"). Vacío si no hay ninguno de los dos.
+ */
+export function textoDictamen(estatus: string | null, observaciones: string | null): string {
+  const e = estatus?.trim() ?? '';
+  const o = observaciones?.trim() ?? '';
+  if (!e || e.toUpperCase() === 'N/A') return o;
+  if (!o || o.toUpperCase() === e.toUpperCase()) return e;
+  return `${e} · ${o}`;
+}

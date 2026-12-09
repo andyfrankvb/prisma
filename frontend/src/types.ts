@@ -1387,6 +1387,8 @@ export interface VisorResultadoTexto {
   volumen:         string | null;
   delegacion:      string;
   seccion_numero:  number;
+  /** Nombre de la sección; para los grupos sin número ("Cancelaciones") es lo que se muestra. */
+  seccion_nombre:  string;
   /** La asignación cuando la foja es una inscripción; nula si es página de libro. */
   asignacion:      string | null;
   version:         string;
@@ -1456,6 +1458,21 @@ export interface VisorDigitalizacionDeInscripcion {
   orden:         number;
   estatus:       string | null;
   observaciones: string | null;
+  /**
+   * Verdadero cuando el proveedor dictaminó esta inscripción SIN entregar
+   * archivo (INEXISTENTE, "documento físico no localizado"…): se muestra el
+   * dictamen, pero no hay documento que abrir de esta campaña.
+   */
+  sin_archivo:   boolean;
+}
+
+/** Lo que una campaña dictaminó sobre un tomo completo del que no entregó páginas. */
+export interface VisorNotaSinArchivoDeTomo {
+  clave:         string;
+  nombre:        string;
+  orden:         number;
+  estatus:       string | null;
+  observaciones: string | null;
 }
 
 export interface VisorInscripcionConTomo extends VisorInscripcion {
@@ -1479,6 +1496,8 @@ export interface VisorLibroResumen {
   total_inscripciones: number;
   /** De qué digitalizaciones tiene documentos este tomo. */
   campanias:           VisorCampaniaDelTomo[];
+  /** Dictámenes del proveedor sobre el tomo sin páginas entregadas. */
+  notas_sin_archivo:   VisorNotaSinArchivoDeTomo[];
 }
 
 export interface VisorTranscripcion {

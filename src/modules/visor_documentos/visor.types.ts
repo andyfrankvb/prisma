@@ -141,6 +141,8 @@ export interface VisorLibroResumen {
   total_inscripciones:  number;
   /** De qué digitalizaciones tiene documentos este tomo. */
   campanias:            VisorCampaniaDelTomo[];
+  /** Dictámenes del proveedor sobre el tomo sin páginas entregadas. */
+  notas_sin_archivo:    VisorNotaSinArchivoDeTomo[];
 }
 
 /** Un renglón de la tabla "Inscripciones Disponibles", con el tomo ya resuelto (para no pedirlo aparte). */
@@ -149,6 +151,21 @@ export interface VisorDigitalizacionDeInscripcion {
   clave:         string;
   nombre:        string;
   anio:          number | null;
+  orden:         number;
+  estatus:       string | null;
+  observaciones: string | null;
+  /**
+   * Verdadero cuando el proveedor dictaminó esta inscripción SIN entregar
+   * archivo (INEXISTENTE, "documento físico no localizado"…): se muestra el
+   * dictamen, pero no hay documento que abrir de esta campaña.
+   */
+  sin_archivo:   boolean;
+}
+
+/** Lo que una campaña dictaminó sobre un tomo completo del que no entregó páginas. */
+export interface VisorNotaSinArchivoDeTomo {
+  clave:         string;
+  nombre:        string;
   orden:         number;
   estatus:       string | null;
   observaciones: string | null;

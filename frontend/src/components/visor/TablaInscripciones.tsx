@@ -11,7 +11,7 @@ import { Icono } from '../Icono';
 import { theme } from '../../theme';
 import * as s from './estilosSid';
 import type { VisorInscripcionConTomo } from '../../types';
-import { etiquetaInscripcion } from './etiquetas';
+import { etiquetaInscripcion, textoDictamen } from './etiquetas';
 
 interface Props {
   inscripciones: VisorInscripcionConTomo[];
@@ -79,7 +79,28 @@ export const TablaInscripciones: React.FC<Props> = ({ inscripciones, seleccionad
                 <td style={{ ...s.td, maxWidth: '360px' }}>
                   {(insc.digitalizaciones ?? []).length === 0 ? (
                     <span style={{ color: theme.colors.textSecondary }}>sin documento</span>
-                  ) : (insc.digitalizaciones ?? []).map((d) => (
+                  ) : (insc.digitalizaciones ?? []).map((d) => d.sin_archivo ? (
+                    /*
+                      Dictamen sin archivo: el proveedor dijo por qué no hay
+                      documento de esta campaña (INEXISTENTE, no localizado…).
+                      Se muestra completo y en ámbar, para que no se confunda
+                      con un documento que se puede abrir.
+                    */
+                    <div key={`${d.clave}-sin-archivo`} style={{ marginBottom: '3px' }}>
+                      <span
+                        style={s.badge(`${theme.colors.alert.yellow}22`, theme.colors.alert.yellow)}
+                        title="El proveedor no entregó archivo de esta inscripción"
+                      >
+                        <Icono nombre="alerta" inline size={10} color={theme.colors.alert.yellow} />
+                        {d.nombre} · sin archivo
+                      </span>
+                      {textoDictamen(d.estatus, d.observaciones) && (
+                        <span style={{ marginLeft: '6px', fontSize: '0.74rem', color: theme.colors.textPrimary }}>
+                          {textoDictamen(d.estatus, d.observaciones)}
+                        </span>
+                      )}
+                    </div>
+                  ) : (
                     <div key={d.clave} style={{ marginBottom: '3px' }}>
                       <span style={s.badge(theme.colors.background, theme.colors.textSecondary)}>
                         {d.nombre}

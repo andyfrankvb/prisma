@@ -17,6 +17,7 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { Icono } from '../components/Icono';
 import { theme } from '../theme';
+import { etiquetaSeccion } from '../utils/etiquetaSeccion';
 import * as s from '../components/visor/estilosSid';
 import { BuscadorLibros } from '../components/visor/BuscadorLibros';
 import { TablaLibros } from '../components/visor/TablaLibros';
@@ -204,7 +205,7 @@ export const VisorDocumentos: React.FC = () => {
       key: `${x.foja_id}-${x.version}`,
       fojaId: x.foja_id,
       titulo: x.asignacion ?? `Tomo ${x.numero_romano} · foja ${x.numero_foja}`,
-      detalle: `${x.delegacion} · Sección ${x.seccion_numero} · ${x.campania_nombre ?? x.version}`,
+      detalle: `${x.delegacion} · ${etiquetaSeccion(x.seccion_numero, x.seccion_nombre)} · ${x.campania_nombre ?? x.version}`,
     }));
     const indice = resultadosTexto.findIndex((x) => x.foja_id === r.foja_id && x.version === r.version);
     if (indice < 0) return;

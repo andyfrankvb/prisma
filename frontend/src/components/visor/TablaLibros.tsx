@@ -13,6 +13,7 @@ import { Icono } from '../Icono';
 import { theme } from '../../theme';
 import * as s from './estilosSid';
 import type { VisorLibroResumen } from '../../types';
+import { textoDictamen } from './etiquetas';
 
 interface Props {
   libros:    VisorLibroResumen[];
@@ -67,7 +68,24 @@ export const TablaLibros: React.FC<Props> = ({ libros, seleccionado, cargando, o
                   solo están en la digitalización vieja y otros solo en la nueva.
                 */}
                 <td style={s.td}>
-                  {(libro.campanias ?? []).length === 0 ? '—' : (
+                  {(libro.notas_sin_archivo ?? []).map((n) => (
+                    /* El proveedor comentó el tomo pero no entregó páginas. */
+                    <div key={`${n.clave}-sin-archivo`} style={{ marginBottom: '4px' }}>
+                      <span
+                        style={s.badge(`${theme.colors.alert.yellow}22`, theme.colors.alert.yellow)}
+                        title="El proveedor no entregó páginas de este tomo"
+                      >
+                        <Icono nombre="alerta" inline size={10} color={theme.colors.alert.yellow} />
+                        {n.nombre} · sin archivo
+                      </span>
+                      {textoDictamen(n.estatus, n.observaciones) && (
+                        <span style={{ marginLeft: '6px', fontSize: '0.74rem', color: theme.colors.textPrimary }}>
+                          {textoDictamen(n.estatus, n.observaciones)}
+                        </span>
+                      )}
+                    </div>
+                  ))}
+                  {(libro.campanias ?? []).length === 0 ? ((libro.notas_sin_archivo ?? []).length ? null : '—') : (
                     <span style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
                       {(libro.campanias ?? []).map((c) => (
                         <span
