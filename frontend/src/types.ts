@@ -1488,6 +1488,8 @@ export interface VisorLibroResumen {
   seccion_numero:      number;
   seccion_nombre:      string;
   numero_romano:       string;
+  /** Volumen del libro tal como lo guarda el SID (`1_2`); vacío si el tomo es de un solo cuerpo. */
+  volumen:             string;
   cajon:               string | null;
   id_libro:            number | null;
   total_fojas:         number;

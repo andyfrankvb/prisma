@@ -3,10 +3,10 @@
  * File: src/frontend/components/visor/TablaLibros.tsx
  *
  * Panel de contenido de la pestaña "Libros" — port fiel de la tabla
- * "Libros Disponibles" de libros-lista.component.html (SID). Las columnas
- * Vol./Estatus/Observaciones de SID no tienen equivalente en el esquema de
- * PRISMA (no se migraron de VISAR); se muestran las que sí — Sección, Tomo,
- * Cajón, Fojas y Inscripciones.
+ * "Libros Disponibles" de libros-lista.component.html (SID). El volumen va
+ * junto al tomo ("LXVI vol. 2/2"). Las columnas Estatus/Observaciones de SID
+ * no tienen equivalente en el esquema de PRISMA (no se migraron de VISAR); se
+ * muestran las que sí — Sección, Tomo, Cajón, Fojas y Inscripciones.
  */
 import React from 'react';
 import { Icono } from '../Icono';
@@ -20,6 +20,14 @@ interface Props {
   seleccionado: VisorLibroResumen | null;
   cargando:  boolean;
   onSeleccionar: (libro: VisorLibroResumen) => void;
+}
+
+/** `1_2` → "vol. 1/2"; cualquier otro formato se muestra tal cual. */
+function etiquetaVolumen(volumen: string): string {
+  const v = volumen.trim();
+  if (!v) return '';
+  const m = /^0*(\d+)_0*(\d+)$/.exec(v);
+  return m ? `vol. ${m[1]}/${m[2]}` : `vol. ${v}`;
 }
 
 export const TablaLibros: React.FC<Props> = ({ libros, seleccionado, cargando, onSeleccionar }) => (
@@ -54,7 +62,15 @@ export const TablaLibros: React.FC<Props> = ({ libros, seleccionado, cargando, o
             ) : libros.map((libro) => (
               <tr key={libro.id} style={s.filaClicable(seleccionado?.id === libro.id)} onClick={() => onSeleccionar(libro)}>
                 <td style={s.td}>{libro.seccion_nombre}</td>
-                <td style={{ ...s.td, fontWeight: 700 }}>{libro.numero_romano}</td>
+                <td style={{ ...s.td, fontWeight: 700 }}>
+                  {libro.numero_romano}
+                  {/* Un tomo puede tener varios volúmenes: sin esto salían renglones idénticos. */}
+                  {etiquetaVolumen(libro.volumen) && (
+                    <span style={{ marginLeft: '6px', fontWeight: 400, fontSize: '0.74rem', color: theme.colors.textSecondary }}>
+                      {etiquetaVolumen(libro.volumen)}
+                    </span>
+                  )}
+                </td>
                 <td style={s.td}>{libro.cajon ?? '—'}</td>
                 <td style={s.td}>
                   {libro.total_fojas > 0 ? `${libro.foja_inicial} – ${libro.foja_final} (${libro.total_fojas})` : '—'}

@@ -37,10 +37,12 @@ export async function listarLibros(
     .select(
       't.id',
       's.numero as seccion_numero', 's.nombre as seccion_nombre',
-      't.numero_romano', 't.cajon', 't.id_libro',
+      't.numero_romano', 't.volumen', 't.cajon', 't.id_libro',
       db.raw('(SELECT count(*)::int FROM visor_fojas f WHERE f.tomo_id = t.id) as total_fojas'),
-      db.raw('(SELECT min(f.numero_foja) FROM visor_fojas f WHERE f.tomo_id = t.id) as foja_inicial'),
-      db.raw('(SELECT max(f.numero_foja) FROM visor_fojas f WHERE f.tomo_id = t.id) as foja_final'),
+      // Primera y última por ORDEN, no por texto: con min/max de varchar un
+      // libro de 798 páginas salía como "1 – 99".
+      db.raw('(SELECT f.numero_foja FROM visor_fojas f WHERE f.tomo_id = t.id ORDER BY f.orden_secuencial ASC  LIMIT 1) as foja_inicial'),
+      db.raw('(SELECT f.numero_foja FROM visor_fojas f WHERE f.tomo_id = t.id ORDER BY f.orden_secuencial DESC LIMIT 1) as foja_final'),
       db.raw('(SELECT count(*)::int FROM visor_inscripciones i WHERE i.tomo_id = t.id) as total_inscripciones'),
       // Qué digitalizaciones aportaron documentos a este tomo, y cuántos cada
       // una. Va aquí, en el listado, porque es justo lo que el usuario necesita
@@ -73,7 +75,25 @@ export async function listarLibros(
         ) x
       ) as notas_sin_archivo`),
     )
-    .orderBy(['s.numero', 't.indice_orden']);
+    // Solo LIBROS: los tomos con páginas. El esquema heredado del SID guarda
+    // cada tomo dos veces —el de inscripciones (`01_02`), donde cada "foja" es
+    // una inscripción, y el libro (`1_2`), una foja por página— y aquí solo
+    // corresponde el segundo. Se reconoce porque sus fojas no son de ninguna
+    // inscripción. Los tomos sin fojas ni inscripciones se conservan: son los
+    // que el proveedor dictaminó sin entregar páginas ("NO SE ENCONTRÓ").
+    .where(function () {
+      this.whereExists(function () {
+        this.select(db.raw('1'))
+          .from('visor_fojas as fp')
+          .whereRaw('fp.tomo_id = t.id')
+          .whereNotExists(function () {
+            this.select(db.raw('1')).from('visor_inscripciones as ip').whereRaw('ip.foja_id = fp.id');
+          });
+      }).orWhereNotExists(function () {
+        this.select(db.raw('1')).from('visor_inscripciones as it').whereRaw('it.tomo_id = t.id');
+      });
+    })
+    .orderBy(['s.numero', 't.indice_orden', 't.volumen']);
 
   if (seccionId) query = query.andWhere('t.seccion_id', seccionId);
   query = filtrarTomoExacto(query, tomoQuery);
