@@ -38,6 +38,8 @@ function getRutaModulo(
   switch (clave) {
     case 'busqueda_acervo': return '/busqueda-acervo';
     case 'busqueda_gestion': return '/busqueda-gestion';
+    case 'carga_reportes_estadisticos': return '/carga-reportes-estadisticos';
+    case 'reportes_estadisticos': return '/reportes-estadisticos';
     case 'oficialia_partes':
       // Roles configurados en flujos tienen prioridad sobre el rol de sistema.
       // ENCARGADO se evalúa ANTES que JURIDICO: el encargado gestiona el flujo
@@ -86,6 +88,9 @@ function getRutaModulo(
     case 'carga_datos_reportes':
       return '/dashboard/carga-datos';
 
+    case 'carga_datos_subsidios': return '/dashboard/carga-subsidios';
+    case 'reportes_subsidios': return '/dashboard/reportes-subsidios';
+
     case 'consultas':
       return '/consultas';
 
@@ -108,8 +113,12 @@ function getRutaModulo(
 // dorado 125C y su variante clara, y gris carbón Black 7C. Se distinguen entre
 // sí sin salirse de la identidad institucional.
 const MODULO_CFG: Record<string, { icon: NombreIcono; color: string; desc: string }> = {
+  carga_datos_subsidios: { icon: 'subir', color: theme.colors.charcoal, desc: 'Importar constancias y cancelaciones con vista previa e historial de cargas' },
+  reportes_subsidios: { icon: 'grafica', color: theme.colors.primary, desc: 'Constancias y cancelaciones con subsidio por periodo y delegación' },
   busqueda_acervo: { icon: 'buscar', color: theme.colors.primary, desc: 'Consulta de folios, titulares y antecedentes registrales' },
   busqueda_gestion: { icon: 'buscar', color: theme.colors.primary, desc: 'Consulta de solicitudes, referencias y nombres de imagen' },
+  carga_reportes_estadisticos: { icon: 'lista', color: theme.colors.primary, desc: 'Captura de datos fijos y manuales por período para el Generador Reportes' },
+  reportes_estadisticos: { icon: 'grafica', color: theme.colors.primary, desc: 'Trece reportes institucionales con vista previa y exportación a PDF' },
   oficialia_partes:     { icon: 'descargar',  color: theme.colors.primary,     desc: 'Recepción y seguimiento de oficios oficiales' },
   supervision_eventos:  { icon: 'calendario', color: theme.colors.charcoal,    desc: 'Gestión de eventos operativos y tareas por área' },
   tramites_seguimiento: { icon: 'documento',  color: theme.colors.gold,        desc: 'Seguimiento de resoluciones entre delegaciones y Dirección Jurídica' },
@@ -142,8 +151,12 @@ const CATEGORIA_CFG: Record<CategoriaClave, { titulo: string; icon: NombreIcono;
 };
 
 const CATEGORIA_POR_MODULO: Record<string, CategoriaClave> = {
+  carga_datos_subsidios: 'administracion',
+  reportes_subsidios: 'direccion_reportes',
   busqueda_acervo: 'trabajo_diario',
   busqueda_gestion: 'trabajo_diario',
+  reportes_estadisticos: 'direccion_reportes',
+  carga_reportes_estadisticos: 'administracion',
   oficialia_partes:        'trabajo_diario',
   supervision_eventos:     'trabajo_diario',
   tramites_seguimiento:    'trabajo_diario',
@@ -182,7 +195,7 @@ export const SeleccionModulo: React.FC = () => {
     const headers: HeadersInit = token ? { Authorization: `Bearer ${token}` } : {};
 
     // SuperAdmin siempre tiene acceso a todo — redirigir directo
-    if (user.rol === 'SUPERADMIN') {
+    if (user.rol === 'SUPERADMIN' && new URLSearchParams(window.location.search).get('elegir') !== '1') {
       navigate('/dashboard/superadmin', { replace: true });
       return;
     }
@@ -191,7 +204,8 @@ export const SeleccionModulo: React.FC = () => {
       .then((res) => res.json())
       .then(async (body) => {
         const habilitados: ModuloConEstado[] = (body.data ?? []).filter(
-          (m: ModuloConEstado) => m.habilitado && m.activo,
+          (m: ModuloConEstado) => (m.habilitado || user.rol === 'SUPERADMIN') && m.activo
+            && (m.clave !== 'carga_reportes_estadisticos' || user.rol === 'SUPERADMIN'),
         );
 
         if (habilitados.length === 0) {

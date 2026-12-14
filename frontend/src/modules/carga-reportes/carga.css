@@ -1,0 +1,62 @@
+#carga-reportes { max-width: 1440px; margin: auto; padding: 26px; color: #3D3935; }
+#carga-reportes * { box-sizing: border-box; }
+#carga-reportes h1, #carga-reportes h2, #carga-reportes h3, #carga-reportes p { margin: 0 0 12px; }
+#carga-reportes h1 { color: #440412; font-size: 24px; font-weight: 900; }
+#carga-reportes h2 { font-size: 20px; color: #440412; }
+#carga-reportes h3 { font-size: 15px; }
+#carga-reportes p { font-size: 13px; line-height: 1.6; }
+#carga-reportes small { font-size: 11px; color: #7A7570; display: inline-block; margin: 5px; font-weight: 500; }
+#carga-reportes .cr-cabecera { display: flex; align-items: center; gap: 12px; margin-bottom: 20px; }
+#carga-reportes .cr-marca { background: #FBEAF0; color: #AB0A3D; padding: 12px; border-radius: 12px; }
+#carga-reportes .cr-tabs { display: flex; flex-wrap: wrap; gap: 6px; padding: 16px 16px 0; background: white; border: 1px solid #E2DDD8; border-radius: 12px 12px 0 0; }
+#carga-reportes button { cursor: pointer; font: inherit; font-size: 12px; font-weight: 700; border: 1px solid #E2DDD8; border-radius: 7px; background: white; color: #AB0A3D; padding: 11px 16px; }
+#carga-reportes button:disabled { opacity: .5; cursor: not-allowed; }
+#carga-reportes button:focus-visible, #carga-reportes input:focus-visible, #carga-reportes textarea:focus-visible, #carga-reportes select:focus-visible { outline: 2px solid #B68400; outline-offset: 2px; }
+#carga-reportes .cr-tab { background: #F5F4F2; color: #7A7570; border-radius: 9px 9px 0 0; border-top: 3px solid transparent; }
+#carga-reportes .cr-activa { background: white; color: #AB0A3D; border-top-color: #AB0A3D; border-bottom-color: white; margin-bottom: -1px; }
+#carga-reportes .cr-panel { background: white; border: 1px solid #E2DDD8; border-top: none; padding: 24px; border-radius: 0 0 12px 12px; }
+#carga-reportes .cr-vacio { text-align: center; padding: 70px 20px; color: #7A7570; }
+#carga-reportes .cr-periodo { display: flex; flex-wrap: wrap; align-items: end; gap: 14px; background: #F5F4F2; padding: 15px; border-radius: 9px; margin: 18px 0; }
+#carga-reportes label { display: flex; flex-direction: column; gap: 7px; font-size: 12px; font-weight: 700; min-width: 0; }
+#carga-reportes input, #carga-reportes textarea, #carga-reportes select { width: 100%; font: inherit; font-weight: 500; padding: 11px; border: 1px solid #E2DDD8; border-radius: 6px; color: #3D3935; background: white; }
+#carga-reportes textarea { resize: vertical; line-height: 1.5; }
+#carga-reportes fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 18px; }
+#carga-reportes legend { font-weight: 700; color: #AB0A3D; margin-bottom: 16px; }
+#carga-reportes .cr-fila { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; margin-bottom: 12px; padding: 13px; background: #F5F4F2; border-radius: 7px; }
+#carga-reportes .cr-fila label { flex: 1 1 170px; }
+#carga-reportes .cr-acciones { display: flex; flex-wrap: wrap; gap: 10px; }
+#carga-reportes .cr-primario { background: #AB0A3D; border-color: #AB0A3D; color: white; }
+#carga-reportes .cr-aviso { border-left: 3px solid #B68400; padding: 10px 14px; background: #FAF6E9; }
+#carga-reportes .cr-error { margin: 16px 0; padding: 14px; background: #FBEAF0; color: #AB0A3D; border: 1px solid #AB0A3D; border-radius: 7px; }
+#carga-reportes .cr-mensaje { padding: 14px; color: #196847; }
+#carga-reportes .cr-previa { margin-top: 24px; background: #EEEFED; padding: 18px; border-radius: 9px; }
+#carga-reportes .cr-previa svg { display: block; width: 100%; height: auto; max-width: 1080px; margin: auto; }
+#carga-reportes .cr-historial { margin-top: 24px; }
+#carga-reportes .cr-tabla { overflow-x: auto; }
+#carga-reportes table { border-collapse: collapse; width: 100%; font-size: 12px; }
+#carga-reportes td, #carga-reportes th { padding: 12px; text-align: left; border-bottom: 1px solid #E2DDD8; vertical-align: top; overflow-wrap: anywhere; }
+#carga-reportes th { color: #AB0A3D; background: #FBEAF0; }
+@media (max-width: 700px) {
+  #carga-reportes { padding: 20px 12px; }
+  #carga-reportes h1 { font-size: 20px; }
+  #carga-reportes .cr-panel { padding: 15px 12px; }
+  #carga-reportes .cr-tabs { padding: 12px 10px 0; }
+  #carga-reportes .cr-tab { flex: 1 1 42%; padding: 10px 6px; }
+  #carga-reportes .cr-periodo label { flex: 1 1 130px; }
+  #carga-reportes .cr-acciones button { flex: 1 1 200px; }
+  #carga-reportes .cr-previa { padding: 5px; }
+}
+#carga-reportes .cr-tabla table { min-width: 780px; }
+#carga-reportes .cr-tabla th { white-space: nowrap; }
+#carga-reportes .cr-tabla button { white-space: nowrap; }
+#carga-reportes .cr-origen { padding: 18px; margin-bottom: 20px; border: 1px solid #E2DDD8; border-radius: 9px; background: #FAF9F7; }
+#carga-reportes .cr-origen > button { margin-bottom: 12px; }
+#carga-reportes .cr-origen li { font-size: 13px; line-height: 1.6; margin-bottom: 7px; }
+#carga-reportes .cr-origen-tabla { margin: 14px 0; }
+#carga-reportes .cr-origen-tabla table { min-width: 550px; }
+#carga-reportes .cr-origen-tabla th[scope="row"] { color: #3D3935; background: white; white-space: normal; width: 32%; }
+#carga-reportes .cr-origen-pendiente { color: #AB0A3D; margin-top: 7px; }
+#carga-reportes .cr-buscador-tramite { position: relative; width: 100%; }
+#carga-reportes .cr-buscador-tramite ul { position: absolute; z-index: 30; top: 100%; left: 0; width: 100%; max-height: 240px; overflow-y: auto; margin: 3px 0 0; padding: 4px; list-style: none; background: white; border: 1px solid #B9B3AE; border-radius: 7px; box-shadow: 0 5px 15px #0002; }
+#carga-reportes .cr-buscador-tramite li { padding: 9px; cursor: pointer; overflow-wrap: anywhere; }
+#carga-reportes .cr-buscador-tramite li[aria-selected="true"] { background: #F9E8EF; color: #71002C; }

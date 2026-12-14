@@ -29,6 +29,8 @@ import { Reportes_Actos }         from './views/Reportes_Actos';
 import { Reportes_Productividad } from './views/Reportes_Productividad';
 import { Reportes_ProgramasSociales } from './views/Reportes_ProgramasSociales';
 import { CargaDatos }             from './views/CargaDatos';
+import { CargaSubsidios }         from './views/CargaSubsidios';
+import { ReportesSubsidios }      from './views/ReportesSubsidios';
 import { Maquinas }               from './views/Maquinas';
 import { Consultas }              from './views/Consultas';
 import { VigilanciaConsultas }    from './views/VigilanciaConsultas';
@@ -36,6 +38,8 @@ import { Tickets }                from './views/Tickets';
 import { VisorDocumentos }        from './views/VisorDocumentos';
 import { BusquedaAcervo }         from './views/BusquedaAcervo';
 import { BusquedaGestion }        from './views/BusquedaGestion';
+import { ReportesEstadisticos }   from './views/ReportesEstadisticos';
+import { CargaReportesEstadisticos } from './views/CargaReportesEstadisticos';
 import { AppShell }           from './components/AppShell';
 
 import { theme } from './theme';
@@ -89,6 +93,14 @@ function App() {
 
           <Route path="/busqueda-acervo" element={
             <ProtectedRoute><AppShell><BusquedaAcervo /></AppShell></ProtectedRoute>
+          } />
+
+          <Route path="/carga-reportes-estadisticos" element={
+            <ProtectedRoute><AppShell><CargaReportesEstadisticos /></AppShell></ProtectedRoute>
+          } />
+
+          <Route path="/reportes-estadisticos" element={
+            <ProtectedRoute><AppShell><ReportesEstadisticos /></AppShell></ProtectedRoute>
           } />
 
           <Route path="/busqueda-gestion" element={
@@ -293,6 +305,13 @@ function App() {
               </ProtectedRoute>
             }
           />
+
+          <Route path="/dashboard/carga-subsidios" element={
+            <ProtectedRoute><AppShell><CargaSubsidios /></AppShell></ProtectedRoute>
+          } />
+          <Route path="/dashboard/reportes-subsidios" element={
+            <ProtectedRoute><AppShell><ReportesSubsidios /></AppShell></ProtectedRoute>
+          } />
 
           <Route
             path="/dashboard/superadmin"
