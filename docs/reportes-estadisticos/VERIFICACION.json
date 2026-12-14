@@ -1,0 +1,93 @@
+{
+  "base_commit": "8f9f841b6cd5b56f57c249005093c2495c52afd6",
+  "origen": "Código acumulado de Generador Reportes y Carga de Datos, QA local hasta 41; integración completa sobre main.",
+  "backend": {
+    "build": "correcto",
+    "aprobadas": 193,
+    "fallidas": 0
+  },
+  "frontend": {
+    "build": "correcto",
+    "aprobadas": 28,
+    "fallidas": 0
+  },
+  "navegador": {
+    "pruebas": [
+      "Responsable automático de la sesión firmada, no editable ni tomado del nombre manipulado del navegador o de una versión anterior",
+      "Escribir 19612, validar y guardar conserva exactamente esa cifra sin marca especial ni consultas ocultas",
+      "El servidor ignora la atribución falsificada enviada directamente por HTTP",
+      "El Generador y PDF usan 19612 de la versión guardada aunque la API tenga 19555, sin botones de fuente o carga",
+      "La consulta explícita pega 19555 en el campo vacío y no guarda automáticamente",
+      "Editar durante la consulta exige confirmación; cancelar mantiene lo escrito y la vista previa coincide",
+      "Cero cuenta como cifra escrita; sólo se reemplaza por 19555 tras aceptar la confirmación",
+      "Una edición posterior al pegado de la API manda en la nueva versión",
+      "El Top filtra mientras se escribe y selecciona el nombre sin códigos BI",
+      "Búsqueda sin acentos, teclado y nombres libres funcionan; se guarda el nombre elegido",
+      "El PDF imprime el nombre del catálogo y conserva 19612",
+      "Volver a abrir recupera la captura guardada y mantiene la atribución de la sesión actual",
+      "Cancelar la consulta deja los campos intactos y habilita la validación",
+      "Cambiar de reporte cancela la consulta anterior y evita pegar un resultado tardío en otro formulario",
+      "100005 actos de SIQROO no se pegan como inscripciones sin una clasificación confirmada",
+      "El selector no ofrece Carga de Datos al lector aunque tenga una asignación antigua",
+      "El administrador accede a Generador y Carga de Datos desde el selector",
+      "Un lector no puede acceder a la carga ni a la ruta de atribución",
+      "Sin versión guardada el lector ve Sin datos y contacto, sin opciones administrativas",
+      "El autocompletado y el formulario se mantienen dentro del ancho móvil"
+    ],
+    "errores": [],
+    "consultas": 332,
+    "guardados": 4,
+    "fuente": "Backend y frontend reales; HTTP BI simulado con esquemas reales; sesión y repositorio sustituidos. PDF real."
+  },
+  "postgresql": {
+    "postgres": 18,
+    "pruebas": [
+      "Migración PostgreSQL real idempotente y otro módulo intacto",
+      "Ampliación SQL a 13 idempotente, conserva versiones anteriores y rechaza IDs ajenos",
+      "Metadatos finales idempotentes: conserva capturas, módulos ajenos y desactivación previa sin datos simulados",
+      "Trece capturas persistidas y recuperadas, trece vistas y PDF generados desde PostgreSQL",
+      "Ocho escrituras simultáneas: una nueva versión y siete conflictos 409 sin duplicados",
+      "El corte coincidente no reutiliza una captura de distinto período",
+      "Cambiar la captura invalida una exportación con vista previa anterior",
+      "Fallo de integridad revierte la transacción sin alterar el historial",
+      "Los cuatro fijos se reutilizan desde su vigencia sin crear filas ni aplicar datos futuros al pasado",
+      "Los nueve reportes por período siguen exigiendo sus propias cifras",
+      "Una corrección de un fijo rige desde el nuevo período y conserva los valores del período anterior",
+      "Se detectan cambios concurrentes en la base heredada de datos fijos",
+      "PDF combinado de 13 páginas desde PostgreSQL; si faltan movimientos no exporta un documento parcial"
+    ],
+    "reportes": [
+      "ciudadano",
+      "portal-notarios",
+      "notarios",
+      "foraneos",
+      "alertas",
+      "vivienda",
+      "autoridades",
+      "infonavit",
+      "pemr",
+      "cear",
+      "catastro",
+      "satq",
+      "costos"
+    ]
+  },
+  "comprobaciones": {
+    "cifras": "Captura 19612 frente a fuente HTTP simulada 19555; campo, guardado, Generador y PDF conservan 19612.",
+    "migraciones": "Cuatro SQL comprobados sobre PostgreSQL aislado; sin pérdidas del historial, sin cambios de otros módulos y sin reactivar un módulo previamente inactivo.",
+    "concurrencia": "Ocho escrituras simultáneas: una versión y siete conflictos 409.",
+    "pdf_conjunto": "13 páginas desde PostgreSQL.",
+    "permisos": "Identidad impuesta por sesión; sólo SUPERADMIN captura; lector no tiene tarjeta de carga ni acceso por URL.",
+    "seleccion": "Portal Ciudadano cuenta filas acumuladas desde 2025-03-14 hasta corte local, sin condición de CURP.",
+    "catalogo": "75 filas fuente, 73 nombres sin prefijos técnicos; teclado, selección, PDF y móvil comprobados."
+  },
+  "limites": {
+    "api_institucional": "No se probó acceso desde el servidor de producción ni se resolvió la lentitud de Notarios. HTTP BI simulado para QA.",
+    "equivalencia": "Sólo Usuarios de Portal Ciudadano tiene mapeo confirmado para llenar su campo; resto requiere fuentes/reglas de negocio.",
+    "trabajos": "En memoria de una API; reinicios cancelan trabajos y varias réplicas requieren afinidad o cola compartida.",
+    "capturas_locales": "No se transfieren a producción. No se precarga 19612 ni cifras de prueba.",
+    "windows": "Publicador PowerShell validado sintácticamente; no ejecutado en Windows.",
+    "docker_produccion": "No se construyeron imágenes ni se accedió al servidor desde este entorno."
+  },
+  "publicacion": "Esta preparación no hace push, merge ni despliegue. El script de entrega publica únicamente la rama al ejecutarse con Git autenticado en el equipo del usuario."
+}
