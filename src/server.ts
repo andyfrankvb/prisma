@@ -39,6 +39,8 @@ import ticketsRouter         from './modules/tickets/tickets.routes';
 import visorDocumentosRouter from './modules/visor_documentos/visor.routes';
 import { crearModuloAcervo } from './modules/acervo/acervo.module';
 import gestionRouter from './modules/gestion/gestion.routes';
+import reportesEstadisticosRouter from './modules/reportes-estadisticos/reportes.routes';
+import cargaReportesRouter from './modules/carga-reportes/carga.routes';
 import cron from 'node-cron';
 import { runSiqrooSync } from './integraciones/siqroo.sync';
 import { runConsultasSync } from './integraciones/consultas.sync';
@@ -214,6 +216,8 @@ app.use('/api/v1/correspondencia', correspondenciaRouter);
 // `oficiosRouter` respondía «Token requerido» aunque su propio router no pide
 // autenticación para esa ruta.
 app.use('/api/v1/consultas',      consultasRouter);
+app.use('/api/v1/reportes-estadisticos', reportesEstadisticosRouter);
+app.use('/api/v1/carga-reportes-estadisticos', cargaReportesRouter);
 app.use('/api/v1/gestion',        gestionRouter);
 app.use('/api/v1',                oficiosRouter);
 app.use('/api/v1',                folioSalidaRouter);

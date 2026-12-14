@@ -36,6 +36,8 @@ import { Tickets }                from './views/Tickets';
 import { VisorDocumentos }        from './views/VisorDocumentos';
 import { BusquedaAcervo }         from './views/BusquedaAcervo';
 import { BusquedaGestion }        from './views/BusquedaGestion';
+import { ReportesEstadisticos }   from './views/ReportesEstadisticos';
+import { CargaReportesEstadisticos } from './views/CargaReportesEstadisticos';
 import { AppShell }           from './components/AppShell';
 
 import { theme } from './theme';
@@ -89,6 +91,14 @@ function App() {
 
           <Route path="/busqueda-acervo" element={
             <ProtectedRoute><AppShell><BusquedaAcervo /></AppShell></ProtectedRoute>
+          } />
+
+          <Route path="/carga-reportes-estadisticos" element={
+            <ProtectedRoute><AppShell><CargaReportesEstadisticos /></AppShell></ProtectedRoute>
+          } />
+
+          <Route path="/reportes-estadisticos" element={
+            <ProtectedRoute><AppShell><ReportesEstadisticos /></AppShell></ProtectedRoute>
           } />
 
           <Route path="/busqueda-gestion" element={
