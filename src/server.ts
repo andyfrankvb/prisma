@@ -33,6 +33,7 @@ import actosRouter           from './modules/actos/actos.routes';
 import productividadRouter   from './modules/productividad/productividad.routes';
 import programasSocialesRouter from './modules/programas-sociales/programas-sociales.routes';
 import cargaDatosRouter      from './modules/carga-datos/carga-datos.routes';
+import subsidiosRouter       from './modules/subsidios/subsidios.routes';
 import maquinasRouter        from './modules/maquinas/maquinas.routes';
 import consultasRouter       from './modules/consultas/consultas.routes';
 import ticketsRouter         from './modules/tickets/tickets.routes';
@@ -215,6 +216,7 @@ app.use('/api/v1/correspondencia', correspondenciaRouter);
 // autenticación para esa ruta.
 app.use('/api/v1/consultas',      consultasRouter);
 app.use('/api/v1/gestion',        gestionRouter);
+app.use('/api/v1/subsidios',      subsidiosRouter);
 app.use('/api/v1',                oficiosRouter);
 app.use('/api/v1',                folioSalidaRouter);
 app.use('/api/v1/usuarios',       usuariosRouter);

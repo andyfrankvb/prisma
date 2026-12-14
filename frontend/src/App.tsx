@@ -29,6 +29,8 @@ import { Reportes_Actos }         from './views/Reportes_Actos';
 import { Reportes_Productividad } from './views/Reportes_Productividad';
 import { Reportes_ProgramasSociales } from './views/Reportes_ProgramasSociales';
 import { CargaDatos }             from './views/CargaDatos';
+import { CargaSubsidios }         from './views/CargaSubsidios';
+import { ReportesSubsidios }      from './views/ReportesSubsidios';
 import { Maquinas }               from './views/Maquinas';
 import { Consultas }              from './views/Consultas';
 import { VigilanciaConsultas }    from './views/VigilanciaConsultas';
@@ -293,6 +295,13 @@ function App() {
               </ProtectedRoute>
             }
           />
+
+          <Route path="/dashboard/carga-subsidios" element={
+            <ProtectedRoute><AppShell><CargaSubsidios /></AppShell></ProtectedRoute>
+          } />
+          <Route path="/dashboard/reportes-subsidios" element={
+            <ProtectedRoute><AppShell><ReportesSubsidios /></AppShell></ProtectedRoute>
+          } />
 
           <Route
             path="/dashboard/superadmin"
