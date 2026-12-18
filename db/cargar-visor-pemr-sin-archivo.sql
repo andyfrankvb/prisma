@@ -65,12 +65,7 @@ CREATE TEMP TABLE sin_norm ON COMMIT DROP AS
 SELECT
   s.tipo,
   s.campania,
-  CASE lower(normalize(btrim(s.municipio), NFC))
-    WHEN 'othón p. blanco' THEN 'Chetumal'
-    WHEN 'benito juárez'   THEN 'Cancun'
-    WHEN 'solidaridad'     THEN 'Playa del Carmen'
-    ELSE btrim(s.municipio)
-  END                                                                   AS delegacion,
+  visor_nombre_delegacion(btrim(s.municipio))                           AS delegacion,
   CASE WHEN s.tipo = 'libro' THEN nullif(btrim(s.seccion_num), '')::int
        ELSE (regexp_match(v.asignacion, '^[^-]*-([0-9]+)-'))[1]::int END AS seccion_num,
   btrim(s.tomo)                                                         AS numero_romano,

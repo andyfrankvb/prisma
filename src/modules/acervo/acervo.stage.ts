@@ -23,8 +23,10 @@ interface PerfilStage extends AcervoDelegacion { esquema: string; estatusTitular
 interface ColumnasRow { table_schema: string; table_name: string; column_name: string; data_type: string; }
 interface SqlResult<T> { rows: T[]; }
 const DELEGACIONES = [
-  { id: 1, nombre: 'Chetumal', oficina: 1 }, { id: 2, nombre: 'Cancún', oficina: 2 },
-  { id: 3, nombre: 'Playa del Carmen', oficina: 3 }, { id: 4, nombre: 'Cozumel', oficina: 4 },
+  // `catalogo`: cómo aparece la oficina en el catálogo `oficinas` del origen
+  // (por ciudad), para confirmar que el esquema es el de esa delegación.
+  { id: 1, nombre: 'Othón P. Blanco', oficina: 1, catalogo: 'CHETUMAL' }, { id: 2, nombre: 'Benito Juárez', oficina: 2, catalogo: 'CANCUN' },
+  { id: 3, nombre: 'Playa del Carmen', oficina: 3, catalogo: 'PLAYA' }, { id: 4, nombre: 'Cozumel', oficina: 4, catalogo: 'COZUMEL' },
 ];
 const NECESARIAS: Record<string, string[]> = {
   oficinas: ['id_oficina', 'nom_oficina'],
@@ -87,8 +89,7 @@ export class AcervoStage {
         const oficina = await this.connection.raw<SqlResult<{ nombre: string }>>(
           `SELECT nom_oficina::text AS nombre FROM ${identificadorStage(esquema)}.oficinas WHERE id_oficina = ?`, [d.oficina]);
         const nombre = oficina.rows[0]?.nombre.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase() ?? '';
-        const esperado = d.id === 2 ? 'CANCUN' : d.id === 3 ? 'PLAYA' : d.nombre.toUpperCase();
-        if (oficina.rows.length !== 1 || !nombre.includes(esperado)) motivo = 'El catálogo oficinas no confirma la delegación ' + d.oficina + '.';
+        if (oficina.rows.length !== 1 || !nombre.includes(d.catalogo)) motivo = 'El catálogo oficinas no confirma la delegación ' + d.oficina + '.';
       }
       const tipos = new Map(columnas.rows.filter(c => c.table_schema === esquema).map(c => [c.table_name + '.' + c.column_name, c.data_type]));
       const numericos = new Set(['numeric', 'smallint', 'integer', 'bigint']);
@@ -98,7 +99,7 @@ export class AcervoStage {
         && columnasNumericas.every(c => numericos.has(tipos.get(t + '.' + c) ?? '')))
         && ['date', 'timestamp without time zone', 'timestamp with time zone'].includes(tipos.get('lista_tomos_gisnet.fe_prelac') ?? '')
         && tipos.get('lista_tomos_gisnet.fe_prelac') === tipos.get('lista_tomos_rpp.fe_prelac');
-      perfiles.push({ ...d, esquema, estatusTitular: campos.has('prop_inmob.status'), rpp_disponible, disponible: !motivo, ...(motivo ? { motivo } : {}) });
+      perfiles.push({ id: d.id, nombre: d.nombre, oficina: d.oficina, esquema, estatusTitular: campos.has('prop_inmob.status'), rpp_disponible, disponible: !motivo, ...(motivo ? { motivo } : {}) });
     }
     return perfiles;
   }

@@ -67,7 +67,7 @@ CREATE TEMP TABLE sid_insc_norm ON COMMIT DROP AS
 WITH base AS (
   SELECT
     s.id,
-    btrim(s.oficina)                                        AS delegacion,
+    visor_nombre_delegacion(s.oficina)                      AS delegacion,
     s.seccion_num,
     btrim(s.tomo)                                           AS numero_romano,
     coalesce(btrim(s.volumen), '')                          AS volumen,

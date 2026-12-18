@@ -9,13 +9,14 @@ import {
   listarTomos, buscarTomo, listarFojasDeTomo, listarLibros, mergeRango,
   listarInscripcionesDeTomo, buscarInscripcion, buscarInscripciones,
   obtenerFoja, obtenerImagen,
-  obtenerDictamen, guardarDictamen,
+  obtenerDictamen, guardarDictamen, obtenerHistorialDictamen, obtenerMisPermisos,
   obtenerTranscripcion, generarTranscripcion, actualizarTranscripcion,
 } from './visor.controller';
 
 const router = Router();
 router.use(authenticate);
 
+router.get('/mis-permisos',         obtenerMisPermisos);
 router.get('/catalogos/delegaciones', listarDelegaciones);
 router.get('/catalogos/campanias',  listarCampanias);
 router.get('/catalogos/secciones',    listarSecciones);
@@ -35,6 +36,7 @@ router.get('/fojas/:id',                obtenerFoja);
 router.get('/fojas/:id/imagen',         obtenerImagen);
 router.get('/fojas/:id/dictamen',       obtenerDictamen);
 router.post('/fojas/:id/dictamen',      guardarDictamen);
+router.get('/fojas/:id/dictamen/historial', obtenerHistorialDictamen);
 router.get('/fojas/:id/transcripcion',  obtenerTranscripcion);
 router.post('/fojas/:id/transcripcion', generarTranscripcion);
 router.put('/fojas/:id/transcripcion',  actualizarTranscripcion);

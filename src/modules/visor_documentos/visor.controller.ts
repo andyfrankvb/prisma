@@ -36,10 +36,85 @@ import * as dictamenService     from './services/dictamen.service';
 import * as transcripcionService from './services/transcripcion.service';
 import * as mergeService        from './services/merge.service';
 import * as inscripcionesService from './services/inscripciones.service';
-import { esAdminEquivalente, puedeCurar, puedeVerObservaciones } from './services/roles.service';
-import type { VisorInscripcionConTomo, VisorImagenFoja } from './visor.types';
+import {
+  alcanceDelVisor, esAdminEquivalente, permisosDelVisor, permite, puedeGenerarDictamen, puedeGenerarTranscripcion,
+  puedeVerObservaciones,
+} from './services/roles.service';
+import type { AlcanceDelVisor } from './services/roles.service';
+import type { VisorInscripcionConTomo, VisorImagenFoja, VisorMisPermisos } from './visor.types';
 
 const MODULO_CLAVE = 'visor_documentos';
+
+// ── Alcance por persona: oficinas y digitalizaciones ─────────────────────────
+//
+// Lo concede Administración persona por persona (no por rol, como el SID). Se
+// aplica aquí, en el servidor, en cada búsqueda y cada documento: lo que la
+// persona no puede revisar ni se lista ni se entrega.
+
+/** Clave que no existe: acota una búsqueda a "ninguna digitalización". */
+const NINGUNA_CAMPANIA = '__ninguna__';
+
+function requireDelegacion(alcance: AlcanceDelVisor, delegacionId: number): void {
+  if (!permite(alcance.delegaciones, delegacionId)) {
+    throw new AppError('No tienes permiso para revisar esa oficina en el Visor', 403);
+  }
+}
+
+async function requireTomoPermitido(alcance: AlcanceDelVisor, tomoId: number): Promise<void> {
+  if (alcance.delegaciones === null) return;
+  const tomo: { delegacion_id: number } | undefined = await db('visor_tomos').where({ id: tomoId }).first('delegacion_id');
+  if (!tomo) throw new AppError('Tomo no encontrado', 404);
+  requireDelegacion(alcance, tomo.delegacion_id);
+}
+
+async function requireFojaPermitida(alcance: AlcanceDelVisor, fojaId: number): Promise<void> {
+  if (alcance.delegaciones === null) return;
+  const fila: { delegacion_id: number } | undefined = await db('visor_fojas as f')
+    .join('visor_tomos as t', 't.id', 'f.tomo_id')
+    .where('f.id', fojaId)
+    .first('t.delegacion_id');
+  if (!fila) throw new AppError('Foja no encontrada', 404);
+  requireDelegacion(alcance, fila.delegacion_id);
+}
+
+/**
+ * Digitalizaciones con las que se busca: las que eligió en la barra (si tiene
+ * "Filtrar por digitalización"), recortadas a las que tiene permitidas.
+ * `undefined` = sin acotar.
+ */
+function campaniasDeBusqueda(filtro: string[] | undefined, alcance: AlcanceDelVisor): string[] | undefined {
+  if (alcance.campanias === null) return filtro;
+  const permitidas = filtro ? filtro.filter((c) => alcance.campanias?.includes(c)) : alcance.campanias;
+  return permitidas.length ? permitidas : [NINGUNA_CAMPANIA];
+}
+
+/**
+ * Versión de la foja sobre la que se trabaja (transcripción, dictamen): la
+ * pedida si está permitida, o la que el visor serviría entre las permitidas.
+ */
+async function versionPermitida(fojaId: number, pedida: string | undefined, alcance: AlcanceDelVisor): Promise<string | undefined> {
+  if (alcance.campanias === null) return pedida;
+  return (await imagenService.resolverImagenFoja(fojaId, pedida, alcance.campanias)).version;
+}
+
+/**
+ * `campanias=V_SID,V_PEMR2025`: a cuáles digitalizaciones acotar la búsqueda.
+ * Solo con el permiso "Filtrar por digitalización"; sin él se ignora y la
+ * búsqueda incluye todas.
+ */
+async function campaniasDelFiltro(req: Request, user: AuthUser): Promise<string[] | undefined> {
+  if (typeof req.query.campanias !== 'string') return undefined;
+  if (!(await permisosDelVisor(user)).filtrar_digitalizacion) return undefined;
+  const lista = req.query.campanias.split(',').map((c) => c.trim()).filter(Boolean);
+  return lista.length ? lista : undefined;
+}
+
+/** La transcripción y el dictamen son parte de "Ver detalles": sin el permiso, no se envían. */
+async function requireVerDetalles(user: AuthUser): Promise<void> {
+  if (!await puedeVerObservaciones(user)) {
+    throw new AppError('No tienes el permiso para ver los detalles de los documentos del Visor', 403);
+  }
+}
 
 function requireUser(req: Request): AuthUser {
   if (!req.user) throw new AppError('No autenticado', 401);
@@ -75,7 +150,9 @@ export async function listarDelegaciones(req: Request, res: Response, next: Next
   try {
     const user = requireUser(req);
     await requireModuloVisor(user);
-    res.json({ data: await catalogoService.listarDelegaciones() });
+    const alcance = await alcanceDelVisor(user);
+    const delegaciones = await catalogoService.listarDelegaciones();
+    res.json({ data: delegaciones.filter((d) => permite(alcance.delegaciones, d.id)) });
   } catch (err) { next(err); }
 }
 
@@ -101,6 +178,7 @@ export async function listarTomos(req: Request, res: Response, next: NextFunctio
     await requireModuloVisor(user);
     const delegacionId = enteroRequerido(req.query.delegacion_id, 'delegacion_id');
     const seccionId     = enteroRequerido(req.query.seccion_id, 'seccion_id');
+    requireDelegacion(await alcanceDelVisor(user), delegacionId);
     res.json({ data: await tomosService.listarTomos(delegacionId, seccionId) });
   } catch (err) { next(err); }
 }
@@ -113,6 +191,7 @@ export async function buscarTomo(req: Request, res: Response, next: NextFunction
     const seccionId     = enteroRequerido(req.query.seccion_id, 'seccion_id');
     const numeroRomano  = typeof req.query.numero_romano === 'string' ? req.query.numero_romano.trim() : '';
     if (!numeroRomano) throw new AppError('numero_romano es obligatorio', 422);
+    requireDelegacion(await alcanceDelVisor(user), delegacionId);
     const data = await tomosService.buscarTomo(delegacionId, seccionId, numeroRomano);
     res.json({ data });
   } catch (err) { next(err); }
@@ -123,6 +202,7 @@ export async function listarFojasDeTomo(req: Request, res: Response, next: NextF
     const user = requireUser(req);
     await requireModuloVisor(user);
     const tomoId = idDeParam(req, 'id');
+    await requireTomoPermitido(await alcanceDelVisor(user), tomoId);
     res.json({ data: await tomosService.listarFojasDeTomo(tomoId) });
   } catch (err) { next(err); }
 }
@@ -177,6 +257,9 @@ export async function buscarEnTranscripciones(req: Request, res: Response, next:
     const user = requireUser(req);
     await requireModuloVisor(user);
 
+    // Buscar por contenido muestra fragmentos de la transcripción.
+    await requireVerDetalles(user);
+
     const texto = typeof req.query.texto === 'string' ? req.query.texto : '';
     if (!texto.trim()) throw new AppError('Escribe qué quieres buscar', 422);
 
@@ -184,14 +267,15 @@ export async function buscarEnTranscripciones(req: Request, res: Response, next:
       ? enteroRequerido(req.query.delegacion_id, 'delegacion_id') : undefined;
     const seccionId = req.query.seccion_id !== undefined
       ? enteroRequerido(req.query.seccion_id, 'seccion_id') : undefined;
-    const campanias = typeof req.query.campanias === 'string'
-      ? req.query.campanias.split(',').map((c) => c.trim()).filter(Boolean)
-      : undefined;
+    const alcance = await alcanceDelVisor(user);
+    if (delegacionId !== undefined) requireDelegacion(alcance, delegacionId);
+    const campanias = campaniasDeBusqueda(await campaniasDelFiltro(req, user), alcance);
+    const delegaciones = delegacionId === undefined && alcance.delegaciones !== null ? alcance.delegaciones : undefined;
     const limit = req.query.limit !== undefined
       ? Math.min(200, enteroRequerido(req.query.limit, 'limit')) : 50;
 
     const [resultados, cobertura] = await Promise.all([
-      busquedaTextoService.buscarEnTranscripciones({ texto, delegacionId, seccionId, campanias, limit }),
+      busquedaTextoService.buscarEnTranscripciones({ texto, delegacionId, delegaciones, seccionId, campanias, limit }),
       busquedaTextoService.coberturaTranscripciones(),
     ]);
 
@@ -203,7 +287,9 @@ export async function listarCampanias(req: Request, res: Response, next: NextFun
   try {
     const user = requireUser(req);
     await requireModuloVisor(user);
-    res.json({ data: await campaniasService.listarCampanias() });
+    const alcance = await alcanceDelVisor(user);
+    const campanias = await campaniasService.listarCampanias();
+    res.json({ data: campanias.filter((c) => permite(alcance.campanias, c.clave)) });
   } catch (err) { next(err); }
 }
 
@@ -214,12 +300,16 @@ export async function listarLibros(req: Request, res: Response, next: NextFuncti
     const delegacionId = enteroRequerido(req.query.delegacion_id, 'delegacion_id');
     const seccionId     = req.query.seccion_id !== undefined ? enteroRequerido(req.query.seccion_id, 'seccion_id') : undefined;
     const tomoQuery      = typeof req.query.tomo === 'string' ? req.query.tomo : undefined;
-    // `campanias=V_SID,V_PEMR2025`: a cuáles digitalizaciones acotar el
-    // resultado. Sin el parámetro, todas.
-    const campanias = typeof req.query.campanias === 'string'
-      ? req.query.campanias.split(',').map((c) => c.trim()).filter(Boolean)
-      : undefined;
-    const libros = await tomosService.listarLibros(delegacionId, seccionId, tomoQuery, campanias);
+    const alcance = await alcanceDelVisor(user);
+    requireDelegacion(alcance, delegacionId);
+    const campanias = campaniasDeBusqueda(await campaniasDelFiltro(req, user), alcance);
+    const librosTodos = await tomosService.listarLibros(delegacionId, seccionId, tomoQuery, campanias);
+    // De cada libro solo se informan las digitalizaciones que puede ver.
+    const libros = alcance.campanias === null ? librosTodos : librosTodos.map((l) => ({
+      ...l,
+      campanias:         l.campanias.filter((c) => permite(alcance.campanias, c.clave)),
+      notas_sin_archivo: (l.notas_sin_archivo ?? []).filter((n) => permite(alcance.campanias, n.clave)),
+    }));
     // El dictamen del proveedor lleva el mismo permiso que las observaciones:
     // sin él se sabe que no hay páginas, pero no lo que dijo el proveedor.
     const puedeVerlas = await puedeVerObservaciones(user);
@@ -240,7 +330,10 @@ export async function mergeRango(req: Request, res: Response, next: NextFunction
     const desde  = enteroRequerido(req.body.desde, 'desde');
     const hasta  = enteroRequerido(req.body.hasta, 'hasta');
 
-    const buffer = await mergeService.mergeRangoPdf(tomoId, desde, hasta);
+    const alcance = await alcanceDelVisor(user);
+    if (!alcance.puedeDescargar) throw new AppError('No tienes el permiso para descargar documentos del Visor', 403);
+    await requireTomoPermitido(alcance, tomoId);
+    const buffer = await mergeService.mergeRangoPdf(tomoId, desde, hasta, alcance.campanias);
     res.set({
       'Content-Type':        'application/pdf',
       'Content-Length':      buffer.length.toString(),
@@ -257,6 +350,7 @@ export async function listarInscripcionesDeTomo(req: Request, res: Response, nex
     const user = requireUser(req);
     await requireModuloVisor(user);
     const tomoId = idDeParam(req, 'id');
+    await requireTomoPermitido(await alcanceDelVisor(user), tomoId);
     res.json({ data: await inscripcionesService.listarInscripcionesDeTomo(tomoId) });
   } catch (err) { next(err); }
 }
@@ -267,6 +361,7 @@ export async function buscarInscripcion(req: Request, res: Response, next: NextF
     await requireModuloVisor(user);
     const tomoId = idDeParam(req, 'id');
     const numero = enteroRequerido(req.query.numero, 'numero');
+    await requireTomoPermitido(await alcanceDelVisor(user), tomoId);
     const data = await inscripcionesService.buscarInscripcion(tomoId, numero);
     if (!data) throw new AppError(`No existe la inscripción ${numero} en este tomo`, 404);
     res.json({ data });
@@ -284,13 +379,17 @@ export async function buscarInscripciones(req: Request, res: Response, next: Nex
     const inscripcion    = typeof req.query.inscripcion === 'string' ? req.query.inscripcion : undefined;
     const limit = req.query.limit !== undefined ? Math.min(1000, enteroRequerido(req.query.limit, 'limit')) : 300;
 
-    const campanias = typeof req.query.campanias === 'string'
-      ? req.query.campanias.split(',').map((c) => c.trim()).filter(Boolean)
-      : undefined;
+    const alcance = await alcanceDelVisor(user);
+    requireDelegacion(alcance, delegacionId);
+    const campanias = campaniasDeBusqueda(await campaniasDelFiltro(req, user), alcance);
 
-    const data = await inscripcionesService.buscarInscripciones({
+    const encontradas = await inscripcionesService.buscarInscripciones({
       delegacionId, seccionId, tomoQuery, inscripcion, campanias, limit,
     });
+    const data = alcance.campanias === null ? encontradas : encontradas.map((f) => ({
+      ...f,
+      digitalizaciones: (f.digitalizaciones ?? []).filter((d) => permite(alcance.campanias, d.clave)),
+    }));
     const puedeVerlas = await puedeVerObservaciones(user);
     res.json({ data: puedeVerlas ? data : inscripcionesSinObservaciones(data) });
   } catch (err) { next(err); }
@@ -303,8 +402,11 @@ export async function obtenerFoja(req: Request, res: Response, next: NextFunctio
     const user = requireUser(req);
     await requireModuloVisor(user);
     const fojaId = idDeParam(req, 'id');
+    const alcance = await alcanceDelVisor(user);
+    await requireFojaPermitida(alcance, fojaId);
     const foja = await fojasService.obtenerFoja(fojaId);
-    const imagenes = await fojasService.listarImagenesDeFoja(fojaId);
+    const imagenes = (await fojasService.listarImagenesDeFoja(fojaId))
+      .filter((i) => permite(alcance.campanias, i.version));
     const puedeVerlas = await puedeVerObservaciones(user);
     res.json({ data: { ...foja, imagenes: puedeVerlas ? imagenes : imagenesSinObservaciones(imagenes) } });
   } catch (err) { next(err); }
@@ -315,6 +417,8 @@ export async function obtenerImagen(req: Request, res: Response, next: NextFunct
     const user = requireUser(req);
     await requireModuloVisor(user);
     const fojaId = idDeParam(req, 'id');
+    const alcance = await alcanceDelVisor(user);
+    await requireFojaPermitida(alcance, fojaId);
 
     // Se valida contra el catálogo de campañas y no contra una lista en el
     // código: con la lista fija, pedir `V_PEMR2025` se rechazaba aquí y el
@@ -328,6 +432,7 @@ export async function obtenerImagen(req: Request, res: Response, next: NextFunct
     const resultado = await imagenService.obtenerImagenProcesada({
       fojaId,
       version,
+      permitidas:     alcance.campanias,
       sinMarcaDeAgua: esAdminEquivalente(user),
       usuarioNombre:  user.nombre,
       usuarioEmail:   user.email,
@@ -350,8 +455,33 @@ export async function obtenerDictamen(req: Request, res: Response, next: NextFun
   try {
     const user = requireUser(req);
     await requireModuloVisor(user);
+    await requireVerDetalles(user);
     const fojaId = idDeParam(req, 'id');
+    await requireFojaPermitida(await alcanceDelVisor(user), fojaId);
     res.json({ data: await dictamenService.obtenerDictamen(fojaId) });
+  } catch (err) { next(err); }
+}
+
+/** Todos los dictámenes emitidos para la foja: observación, quién y cuándo. */
+export async function obtenerHistorialDictamen(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const user = requireUser(req);
+    await requireModuloVisor(user);
+    await requireVerDetalles(user);
+    const fojaId = idDeParam(req, 'id');
+    await requireFojaPermitida(await alcanceDelVisor(user), fojaId);
+    res.json({ data: await dictamenService.obtenerHistorial(fojaId) });
+  } catch (err) { next(err); }
+}
+
+/** Qué puede hacer la persona en el Visor además de consultar; la pantalla se ajusta con esto. */
+export async function obtenerMisPermisos(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const user = requireUser(req);
+    await requireModuloVisor(user);
+    const [permisos, alcance] = await Promise.all([permisosDelVisor(user), alcanceDelVisor(user)]);
+    const data: VisorMisPermisos = { ...permisos, puede_descargar: alcance.puedeDescargar };
+    res.json({ data });
   } catch (err) { next(err); }
 }
 
@@ -366,14 +496,19 @@ export async function guardarDictamen(req: Request, res: Response, next: NextFun
   try {
     const user = requireUser(req);
     await requireModuloVisor(user);
-    if (!puedeCurar(user)) {
-      throw new AppError('No estás autorizado para emitir un dictamen de curaduría', 403);
+    if (!await puedeGenerarDictamen(user)) {
+      throw new AppError('No tienes el permiso para generar dictámenes en el Visor', 403);
     }
     const fojaId = idDeParam(req, 'id');
 
     const versionQuery = req.body.version_seleccionada;
     if (!await campaniasService.existeCampania(versionQuery)) {
       throw new AppError('version_seleccionada inválida', 422);
+    }
+    const alcance = await alcanceDelVisor(user);
+    await requireFojaPermitida(alcance, fojaId);
+    if (!permite(alcance.campanias, versionQuery)) {
+      throw new AppError('No tienes permiso para ver esa digitalización', 403);
     }
 
     const data = await dictamenService.guardarDictamen(
@@ -394,8 +529,11 @@ export async function obtenerTranscripcion(req: Request, res: Response, next: Ne
   try {
     const user = requireUser(req);
     await requireModuloVisor(user);
+    await requireVerDetalles(user);
     const fojaId = idDeParam(req, 'id');
-    const version = await campaniaDeLaPeticion(req.query.version);
+    const alcance = await alcanceDelVisor(user);
+    await requireFojaPermitida(alcance, fojaId);
+    const version = await versionPermitida(fojaId, await campaniaDeLaPeticion(req.query.version), alcance);
     res.json({ data: await transcripcionService.obtenerTranscripcion(fojaId, version) });
   } catch (err) { next(err); }
 }
@@ -404,8 +542,13 @@ export async function generarTranscripcion(req: Request, res: Response, next: Ne
   try {
     const user = requireUser(req);
     await requireModuloVisor(user);
+    if (!await puedeGenerarTranscripcion(user)) {
+      throw new AppError('No tienes el permiso para generar transcripciones en el Visor', 403);
+    }
     const fojaId = idDeParam(req, 'id');
-    const version = await campaniaDeLaPeticion(req.query.version ?? req.body?.version);
+    const alcance = await alcanceDelVisor(user);
+    await requireFojaPermitida(alcance, fojaId);
+    const version = await versionPermitida(fojaId, await campaniaDeLaPeticion(req.query.version ?? req.body?.version), alcance);
     const data = await transcripcionService.generarTranscripcionIA(fojaId, user.id, version);
     res.status(201).json({ data, message: 'Transcripción generada' });
   } catch (err) { next(err); }
@@ -415,9 +558,14 @@ export async function actualizarTranscripcion(req: Request, res: Response, next:
   try {
     const user = requireUser(req);
     await requireModuloVisor(user);
+    if (!await puedeGenerarTranscripcion(user)) {
+      throw new AppError('No tienes el permiso para generar transcripciones en el Visor', 403);
+    }
     const fojaId = idDeParam(req, 'id');
     const texto  = stringRequerido(req.body.texto_transcrito, 'texto_transcrito', 20_000);
-    const version = await campaniaDeLaPeticion(req.query.version ?? req.body?.version);
+    const alcance = await alcanceDelVisor(user);
+    await requireFojaPermitida(alcance, fojaId);
+    const version = await versionPermitida(fojaId, await campaniaDeLaPeticion(req.query.version ?? req.body?.version), alcance);
     const data = await transcripcionService.actualizarTranscripcion(fojaId, texto, user.id, version);
     res.json({ data, message: 'Transcripción actualizada' });
   } catch (err) { next(err); }

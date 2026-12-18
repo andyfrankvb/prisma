@@ -52,14 +52,21 @@ export async function listarLibros(
       // Un cero no es lo mismo que una ausencia: dice "de esta campaña no hay
       // nada para este tomo", y junto con `estado` distingue el caso de "esa
       // campaña todavía no se carga".
+      // Las páginas se cuentan UNA vez por tomo, agrupadas por campaña: contarlas
+      // campaña por campaña repetía el recorrido cinco veces y, con los libros I
+      // y II del SID cargados, una delegación entera tardaba 10 segundos.
       db.raw(`(
         SELECT coalesce(json_agg(x ORDER BY x.orden), '[]'::json) FROM (
           SELECT c.clave, c.nombre, c.anio, c.orden, c.estado,
-                 (SELECT count(*)::int
-                    FROM visor_fojas f
-                    JOIN visor_imagenes_foja i ON i.foja_id = f.id
-                   WHERE f.tomo_id = t.id AND i.version = c.clave) AS documentos
+                 coalesce(v.documentos, 0) AS documentos
             FROM visor_campanias c
+            LEFT JOIN (
+              SELECT i.version, count(*)::int AS documentos
+                FROM visor_fojas f
+                JOIN visor_imagenes_foja i ON i.foja_id = f.id
+               WHERE f.tomo_id = t.id
+               GROUP BY i.version
+            ) v ON v.version = c.clave
            WHERE c.activo
         ) x
       ) as campanias`),

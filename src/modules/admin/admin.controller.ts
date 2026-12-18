@@ -422,6 +422,13 @@ export async function listarModulosUsuario(
         // Viaja con cada módulo aunque solo el Visor lo use, para que la
         // pantalla no tenga que pedirlo aparte.
         db.raw('coalesce(um.ver_observaciones, false) AS ver_observaciones'),
+        // Permisos adicionales del Visor: generar transcripciones y dictámenes.
+        db.raw('coalesce(um.generar_transcripcion, false) AS generar_transcripcion'),
+        db.raw('coalesce(um.generar_dictamen, false) AS generar_dictamen'),
+        db.raw('coalesce(um.puede_descargar, false) AS puede_descargar'),
+        'um.delegaciones_permitidas',
+        'um.campanias_permitidas',
+        db.raw('coalesce(um.filtrar_digitalizacion, false) AS filtrar_digitalizacion'),
       )
       .orderBy('m.orden', 'asc');
 
@@ -429,41 +436,125 @@ export async function listarModulosUsuario(
   } catch (err) { next(err); }
 }
 
-// ── PATCH /admin/usuarios/:id/modulos/:moduloId/observaciones ──
+// ── PATCH /admin/usuarios/:id/modulos/:moduloId/{observaciones|transcripcion|dictamen} ──
+
+/** Permisos del Visor que se conceden persona por persona, aparte del módulo. */
+type PermisoVisor = 'ver_observaciones' | 'generar_transcripcion' | 'generar_dictamen' | 'filtrar_digitalizacion' | 'puede_descargar';
 
 /**
- * Concede o retira el permiso de ver las observaciones del proveedor.
+ * Concede o retira un permiso del Visor.
  *
- * Es un permiso aparte del módulo porque la información es confidencial: dice
- * dónde el acervo digital no refleja el libro físico. Tener el Visor no implica
- * verla; se concede a propósito, persona por persona.
+ *   - `ver_observaciones` ("Ver detalles"): la transcripción, el dictamen y las
+ *     observaciones del proveedor. Confidencial: dice dónde el acervo digital
+ *     no refleja el libro físico.
+ *   - `generar_transcripcion`: generar con OCR y corregir transcripciones.
+ *   - `generar_dictamen`: dictaminar en Inscripciones qué versión es la válida.
+ *   - `filtrar_digitalizacion`: la barra "Digitalizaciones" de las búsquedas.
+ *     Independiente de los demás.
+ *
+ * Generar exige ver: conceder uno de generar concede también ver, y retirar
+ * ver retira los de generar. Así nunca queda alguien que genera lo que no puede
+ * ver (la base lo garantiza además con un CHECK).
  */
-export async function cambiarVerObservaciones(
-  req: Request,
-  res: Response,
-  next: NextFunction,
-): Promise<void> {
+function cambiarPermisoVisor(permiso: PermisoVisor) {
+  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const usuarioId = parseInt(req.params.id, 10);
+      const moduloId  = parseInt(req.params.moduloId, 10);
+      const permitir: unknown = req.body?.[permiso];
+
+      if (typeof permitir !== 'boolean') {
+        throw new AppError(`${permiso} debe ser verdadero o falso`, 422);
+      }
+
+      const asignacion = await db('usuario_modulos')
+        .where({ usuario_id: usuarioId, modulo_id: moduloId })
+        .first();
+      if (!asignacion) {
+        throw new AppError('El módulo no está habilitado para este usuario', 409);
+      }
+
+      const cambios: Partial<Record<PermisoVisor, boolean>> = { [permiso]: permitir };
+      if (permiso === 'ver_observaciones' && !permitir) {
+        cambios.generar_transcripcion = false;
+        cambios.generar_dictamen      = false;
+      }
+      if ((permiso === 'generar_transcripcion' || permiso === 'generar_dictamen') && permitir) {
+        cambios.ver_observaciones = true;
+      }
+
+      const [fila] = await db('usuario_modulos')
+        .where({ usuario_id: usuarioId, modulo_id: moduloId })
+        .update(cambios)
+        .returning(['ver_observaciones', 'generar_transcripcion', 'generar_dictamen', 'filtrar_digitalizacion', 'puede_descargar']);
+
+      res.json({ data: { usuario_id: usuarioId, modulo_id: moduloId, ...fila } });
+    } catch (err) { next(err); }
+  };
+}
+
+export const cambiarVerObservaciones     = cambiarPermisoVisor('ver_observaciones');
+export const cambiarGenerarTranscripcion = cambiarPermisoVisor('generar_transcripcion');
+export const cambiarGenerarDictamen      = cambiarPermisoVisor('generar_dictamen');
+export const cambiarFiltrarDigitalizacion = cambiarPermisoVisor('filtrar_digitalizacion');
+export const cambiarDescargarVisor        = cambiarPermisoVisor('puede_descargar');
+
+// ── PATCH /admin/usuarios/:id/modulos/:moduloId/alcance-visor ─────────────────
+
+/**
+ * Qué oficinas y qué digitalizaciones puede revisar la persona en el Visor.
+ *
+ * Cuerpo: `{ delegaciones_permitidas?: number[] | null, campanias_permitidas?: string[] | null }`.
+ * `null` = todas. Una lista se valida contra los catálogos: no se guarda un id
+ * o una clave que no exista. Se puede mandar una sola de las dos.
+ */
+export async function cambiarAlcanceVisor(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const usuarioId = parseInt(req.params.id, 10);
     const moduloId  = parseInt(req.params.moduloId, 10);
-    const permitir  = req.body?.ver_observaciones;
+    const cuerpo: Record<string, unknown> = req.body ?? {};
 
-    if (typeof permitir !== 'boolean') {
-      throw new AppError('ver_observaciones debe ser verdadero o falso', 422);
+    const asignacion = await db('usuario_modulos').where({ usuario_id: usuarioId, modulo_id: moduloId }).first();
+    if (!asignacion) throw new AppError('El módulo no está habilitado para este usuario', 409);
+
+    const cambios: { delegaciones_permitidas?: number[] | null; campanias_permitidas?: string[] | null } = {};
+
+    if ('delegaciones_permitidas' in cuerpo) {
+      const valor = cuerpo.delegaciones_permitidas;
+      if (valor === null) {
+        cambios.delegaciones_permitidas = null;
+      } else if (Array.isArray(valor) && valor.every((v): v is number => Number.isInteger(v))) {
+        const ids = [...new Set(valor)];
+        const existentes: number[] = await db('visor_delegaciones').whereIn('id', ids).pluck('id');
+        if (existentes.length !== ids.length) throw new AppError('Alguna oficina no existe', 422);
+        cambios.delegaciones_permitidas = ids.sort((a, b) => a - b);
+      } else {
+        throw new AppError('delegaciones_permitidas debe ser una lista de ids o null', 422);
+      }
     }
 
-    const asignacion = await db('usuario_modulos')
-      .where({ usuario_id: usuarioId, modulo_id: moduloId })
-      .first();
-    if (!asignacion) {
-      throw new AppError('El módulo no está habilitado para este usuario', 409);
+    if ('campanias_permitidas' in cuerpo) {
+      const valor = cuerpo.campanias_permitidas;
+      if (valor === null) {
+        cambios.campanias_permitidas = null;
+      } else if (Array.isArray(valor) && valor.every((v): v is string => typeof v === 'string')) {
+        const claves = [...new Set(valor)];
+        const existentes: string[] = await db('visor_campanias').whereIn('clave', claves).pluck('clave');
+        if (existentes.length !== claves.length) throw new AppError('Alguna digitalización no existe', 422);
+        cambios.campanias_permitidas = claves;
+      } else {
+        throw new AppError('campanias_permitidas debe ser una lista de claves o null', 422);
+      }
     }
 
-    await db('usuario_modulos')
-      .where({ usuario_id: usuarioId, modulo_id: moduloId })
-      .update({ ver_observaciones: permitir });
+    if (!Object.keys(cambios).length) throw new AppError('Nada que cambiar', 422);
 
-    res.json({ data: { usuario_id: usuarioId, modulo_id: moduloId, ver_observaciones: permitir } });
+    const [fila] = await db('usuario_modulos')
+      .where({ usuario_id: usuarioId, modulo_id: moduloId })
+      .update(cambios)
+      .returning(['delegaciones_permitidas', 'campanias_permitidas']);
+
+    res.json({ data: { usuario_id: usuarioId, modulo_id: moduloId, ...fila } });
   } catch (err) { next(err); }
 }
 

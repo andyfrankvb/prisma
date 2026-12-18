@@ -52,9 +52,21 @@ const destino = new pg.Client({ connectionString: DATABASE_URL });
  * En el acervo, la carpeta de Cozumel se llama "Cozumel tiff": un nombre que
  * quedó del proceso de conversión y que no tiene por qué llegar a la pantalla.
  */
+// Nombre oficial de la delegación (municipio), igual que la función SQL
+// `visor_nombre_delegacion` de la migración 2026-12-16: "Chetumal" del SID
+// queda en "Othón P. Blanco" y "Cancun" en "Benito Juárez".
+const NOMBRES_OFICIALES = {
+  'chetumal': 'Othón P. Blanco', 'othon p blanco': 'Othón P. Blanco',
+  'cancun': 'Benito Juárez', 'benito juarez': 'Benito Juárez',
+  'solidaridad': 'Playa del Carmen', 'playa': 'Playa del Carmen', 'playa del carmen': 'Playa del Carmen',
+  'cozumel': 'Cozumel',
+};
+
 function nombreDelegacion(oficina) {
-  const limpio = String(oficina ?? '').trim();
-  return limpio.replace(/\s+tiff$/i, '');
+  const limpio = String(oficina ?? '').trim().replace(/\s+tiff$/i, '').normalize('NFC');
+  const clave = limpio.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/\./g, ' ').replace(/\s+/g, ' ').trim();
+  return NOMBRES_OFICIALES[clave] ?? limpio;
 }
 
 /**

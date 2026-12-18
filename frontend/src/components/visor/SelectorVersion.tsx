@@ -2,61 +2,112 @@
  * Component: SelectorVersion
  * File: src/frontend/components/visor/SelectorVersion.tsx
  *
- * Elegir explícitamente de qué campaña de digitalización ver un documento,
- * marcando cuál dictaminó Jurídico.
+ * Barra de versiones de digitalización dentro del visor: un botón por campaña
+ * que tiene el documento ("Proyecto 2009", "PEMR 2023", "PEMR 2025").
+ * Un clic cambia el documento que se ve, sin cerrar el visor ni volver a
+ * buscar.
  *
- * El nombre de cada campaña viaja con la imagen (`campania_nombre`) y ya no
- * está escrito aquí: las campañas viven en la base, y la lista fija de tres que
- * había dejaba sin etiqueta a todo el acervo real.
+ * Marca tres cosas:
+ *   - cuál se está viendo (la que entregó el servidor, no la que se pidió:
+ *     sin elegir, el servidor decide entre el dictamen y la más reciente);
+ *   - cuál dictaminó Jurídico como válida;
+ *   - lo que reportó el proveedor de cada una ("fondo negro"…), si la persona
+ *     tiene permiso de verlo: el servidor ya lo quita si no.
+ *
+ * Con una sola versión se muestra igual, sin poder cambiar: así siempre se sabe
+ * de qué proyecto viene lo que se está viendo.
+ *
+ * El nombre de cada campaña viaja con la imagen (`campania_nombre`): las
+ * campañas viven en la base, no aquí.
  */
 import React from 'react';
+import { Icono } from '../Icono';
 import { theme } from '../../theme';
+import { textoDictamen } from './etiquetas';
 import type { VersionDigitalizacion, VisorImagenFoja, VisorDictamenVersion } from '../../types';
 
-/**
- * Lo que se muestra de una campaña: su nombre con el año cuando lo tiene. Si la
- * versión no está en el catálogo se cae a la clave cruda, para que el documento
- * siga siendo elegible en vez de aparecer como una opción en blanco.
- */
-function etiqueta(img: VisorImagenFoja): string {
+/** Nombre de la campaña; el año solo si el nombre no lo trae ya ("PEMR 2023"). */
+export function etiquetaVersion(img: Pick<VisorImagenFoja, 'version' | 'campania_nombre' | 'campania_anio'>): string {
   if (!img.campania_nombre) return img.version;
-  return img.campania_anio ? `${img.campania_nombre} (${img.campania_anio})` : img.campania_nombre;
+  const anio = img.campania_anio ? String(img.campania_anio) : '';
+  return anio && !img.campania_nombre.includes(anio) ? `${img.campania_nombre} (${anio})` : img.campania_nombre;
 }
 
 interface Props {
   imagenesDisponibles: VisorImagenFoja[];
   dictamen:            VisorDictamenVersion | null;
-  versionSeleccionada: VersionDigitalizacion | undefined;
-  onCambiar:           (version: VersionDigitalizacion | undefined) => void;
+  /** La que se está viendo. */
+  versionMostrada:     VersionDigitalizacion | null;
+  onCambiar:           (version: VersionDigitalizacion) => void;
+  /** Mientras carga un documento no se cambia de versión. */
+  deshabilitado?:      boolean;
+  /**
+   * En un panel angosto: sin la etiqueta "Versiones" (la pone el panel) y la
+   * observación del proveedor debajo de los botones, completa.
+   */
+  apilado?:            boolean;
 }
 
-export const SelectorVersion: React.FC<Props> = ({ imagenesDisponibles, dictamen, versionSeleccionada, onCambiar }) => {
-  if (imagenesDisponibles.length <= 1) return null;
-
-  const dictaminada = dictamen
-    ? imagenesDisponibles.find((i) => i.version === dictamen.version_seleccionada)
-    : undefined;
+export const SelectorVersion: React.FC<Props> = ({
+  imagenesDisponibles, dictamen, versionMostrada, onCambiar, deshabilitado, apilado,
+}) => {
+  if (imagenesDisponibles.length === 0) return null;
+  const unica = imagenesDisponibles.length === 1;
+  const mostrada = imagenesDisponibles.find((i) => i.version === versionMostrada);
+  const reporte = mostrada ? textoDictamen(mostrada.estatus, mostrada.observaciones) : '';
 
   return (
-    <select
-      value={versionSeleccionada ?? ''}
-      onChange={(e) => onCambiar((e.target.value || undefined) as VersionDigitalizacion | undefined)}
-      style={{
-        border: '1px solid rgba(255,255,255,0.35)', borderRadius: theme.radius.sm, padding: '6px 8px',
-        fontSize: '0.78rem', fontFamily: theme.font.family, color: theme.colors.white,
-        background: 'rgba(255,255,255,0.1)',
-      }}
-      title="Versión de digitalización"
-    >
-      <option value="">
-        Automática{dictaminada ? ` (dictaminada: ${etiqueta(dictaminada)})` : ''}
-      </option>
-      {imagenesDisponibles.map((img) => (
-        <option key={img.version} value={img.version}>
-          {etiqueta(img)}{dictamen?.version_seleccionada === img.version ? ' ✓' : ''}
-        </option>
-      ))}
-    </select>
+    <div style={{ display: 'flex', flexDirection: apilado ? 'column' : 'row', alignItems: apilado ? 'stretch' : 'center', gap: '8px', flexWrap: 'wrap', minWidth: 0 }}>
+      {!apilado && <span style={{ fontSize: '0.7rem', fontWeight: theme.font.bold, textTransform: 'uppercase', color: theme.colors.textSecondary }}>
+        {unica ? 'Versión' : 'Versiones'}
+      </span>}
+      <div role="group" aria-label="Versión de digitalización" style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+        {imagenesDisponibles.map((img) => {
+          const activa = img.version === versionMostrada;
+          const dictaminada = dictamen?.version_seleccionada === img.version;
+          const nota = textoDictamen(img.estatus, img.observaciones);
+          const titulo = [
+            activa ? 'Es la que se está viendo' : `Ver la de ${etiquetaVersion(img)}`,
+            dictaminada ? 'Dictaminada por Jurídico como válida' : '',
+            nota ? `Proveedor: ${nota}` : '',
+          ].filter(Boolean).join(' · ');
+          return (
+            <button
+              key={img.version}
+              type="button"
+              aria-pressed={activa}
+              title={titulo}
+              disabled={unica || deshabilitado || activa}
+              onClick={() => onCambiar(img.version)}
+              style={{
+                display: 'inline-flex', alignItems: 'center', gap: '5px',
+                padding: '5px 12px', borderRadius: '999px',
+                fontFamily: theme.font.family, fontSize: '0.75rem', fontWeight: theme.font.bold,
+                border: `1px solid ${activa ? theme.colors.primary : theme.colors.border}`,
+                background: activa ? theme.colors.primary : theme.colors.surface,
+                color: activa ? theme.colors.white : theme.colors.textPrimary,
+                cursor: unica || activa ? 'default' : deshabilitado ? 'wait' : 'pointer',
+                opacity: deshabilitado && !activa ? 0.6 : 1,
+              }}
+            >
+              {etiquetaVersion(img)}
+              {dictaminada && <Icono nombre="balanza" size={12} color={activa ? theme.colors.white : theme.colors.gold} />}
+              {nota && !activa && <span style={{ width: 6, height: 6, borderRadius: '50%', background: theme.colors.gold }} />}
+            </button>
+          );
+        })}
+      </div>
+      {reporte && (
+        <span
+          title="Lo que reportó el proveedor de esta digitalización"
+          style={apilado
+            ? { fontSize: '0.72rem', color: theme.colors.textSecondary, lineHeight: 1.4 }
+            : { fontSize: '0.72rem', color: theme.colors.textSecondary, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}
+        >
+          <Icono nombre="informacion" size={12} inline /> {reporte}
+        </span>
+      )}
+    </div>
   );
 };
 

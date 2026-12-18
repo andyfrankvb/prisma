@@ -38,13 +38,15 @@ interface Props {
   onVerRango:        () => void;
   onDescargarRango:  () => void;
   descargando: boolean;
+  /** Permiso "Descargar documentos". Sin él no aparece Descargar (el servidor también lo rechaza). */
+  puedeDescargar?: boolean;
 }
 
 export const BuscadorLibros: React.FC<Props> = ({
   delegaciones, secciones, delegacionId, seccionId, tomoQuery,
   onDelegacionChange, onSeccionChange, onTomoQueryChange, onBuscar, buscando,
   libroSeleccionado, fojas, cargandoFojas, indiceActual, onAbrirFoja,
-  rangoDesde, rangoHasta, onRangoDesdeChange, onRangoHastaChange, onVerRango, onDescargarRango, descargando,
+  rangoDesde, rangoHasta, onRangoDesdeChange, onRangoHastaChange, onVerRango, onDescargarRango, descargando, puedeDescargar = true,
 }) => (
   <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
     <div style={s.card}>
@@ -106,9 +108,11 @@ export const BuscadorLibros: React.FC<Props> = ({
                 <button style={s.botonOutline(theme.colors.primary)} onClick={onVerRango} disabled={!rangoDesde}>
                   <Icono nombre="ojo" inline size={12} />Ver
                 </button>
-                <button style={s.botonOutline(theme.colors.alert.green)} onClick={onDescargarRango} disabled={descargando || !rangoDesde || !rangoHasta}>
-                  <Icono nombre="descargar" inline size={12} />{descargando ? 'Descargando…' : 'Descargar'}
-                </button>
+                {puedeDescargar && (
+                  <button style={s.botonOutline(theme.colors.alert.green)} onClick={onDescargarRango} disabled={descargando || !rangoDesde || !rangoHasta}>
+                    <Icono nombre="descargar" inline size={12} />{descargando ? 'Descargando…' : 'Descargar'}
+                  </button>
+                )}
               </div>
             </div>
 

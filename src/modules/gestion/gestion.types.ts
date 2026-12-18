@@ -1,5 +1,5 @@
 export const DELEGACIONES_GESTION = [
-  { id: 'chetumal', nombre: 'Chetumal' }, { id: 'cancun', nombre: 'Cancún' },
+  { id: 'chetumal', nombre: 'Othón P. Blanco' }, { id: 'cancun', nombre: 'Benito Juárez' },
   { id: 'playa', nombre: 'Playa del Carmen' }, { id: 'cozumel', nombre: 'Cozumel' },
 ] as const;
 export type DelegacionGestion = typeof DELEGACIONES_GESTION[number]['id'];

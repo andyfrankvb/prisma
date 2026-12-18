@@ -112,15 +112,16 @@ SELECT
            (string_to_array(p.asignacion, '-'))[array_length(string_to_array(p.asignacion, '-'), 1) - 2]) AS oficina_codigo,
   coalesce((regexp_match(p.asignacion, '-[0-9]{2}-([0-9]{2})-[0-9]{2}_[0-9]{2}-(.+)$'))[2],
            (string_to_array(p.asignacion, '-'))[array_length(string_to_array(p.asignacion, '-'), 1)])     AS inscripcion_texto,
-  -- El proveedor nombra la carpeta por MUNICIPIO y el Visor por DELEGACIÓN:
-  -- PEMR 2025 entrega Chetumal en "Othón P. Blanco". Sin traducirlo, la carga
-  -- crearía una quinta delegación con tomos duplicados de los de Chetumal.
-  CASE lower(substring(p.ruta_storage from '(?:Inscripciones|Libros)/([^/]+)/'))
-    WHEN 'othón p. blanco' THEN 'Chetumal'
-    WHEN 'benito juárez'   THEN 'Cancun'
-    WHEN 'solidaridad'     THEN 'Playa del Carmen'
-    ELSE substring(p.ruta_storage from '(?:Inscripciones|Libros)/([^/]+)/')
-  END                                                             AS delegacion,
+  -- Las carpetas traen la oficina por ciudad o por municipio ("CHETUMAL",
+  -- "Othón P. Blanco", "Benito Juárez"). `visor_nombre_delegacion` (migración
+  -- 2026-12-16) lo lleva al nombre oficial de la delegación; sin eso la carga
+  -- crearía una quinta delegación con tomos duplicados.
+  --
+  -- PEMR 2023 y 2024 ponen el municipio ANTES del tipo
+  -- (`PEM2023/CHETUMAL/INSCRIPCIONES/…`, `PEM2024/Benito Juárez/Inscripciones/x.pdf`):
+  -- si la forma de 2025 no aparece, se toma la carpeta que sigue a `PEMyyyy`.
+  -- La función normaliza a NFC: en la 175 hay nombres con acento combinante.
+  visor_nombre_delegacion(m.municipio)                            AS delegacion,
   nullif(btrim(p.estatus), '')                                    AS estatus,
   nullif(btrim(p.observaciones), '')                              AS observaciones,
   p.ruta_storage,
@@ -151,6 +152,10 @@ SELECT
   -- la imagen nueva se cuelga de la suya en vez de crear un segundo renglón.
   -- La ruta del PDF no se toca: sigue siendo la del archivo tal como está.
   -- Sin carpeta reconocible se usa el Excel, como antes.
+  CROSS JOIN LATERAL (
+    SELECT coalesce(substring(p.ruta_storage from '(?:Inscripciones|Libros)/([^/]+)/'),
+                    substring(p.ruta_storage from '/PEM[0-9]{4}/([^/]+)/')) AS municipio
+  ) m
   CROSS JOIN LATERAL (
     SELECT coalesce(
              substring(p.ruta_storage from '/[0-9]+[A-Za-z]?_[^/_]+_([0-9]{2}_[0-9]{2})/[^/]+$'),
@@ -243,6 +248,29 @@ SELECT t.id, f.id,
  WHERE n.foja_existente IS NULL
 ON CONFLICT (asignacion) DO NOTHING;
 
+-- ── 6b. Inscripciones que solo tenían dictamen ────────────────────────────
+-- Una inscripción que otra campaña reportó SIN ARCHIVO
+-- (`cargar-visor-pemr-sin-archivo.sql`) existe sin foja. Si esta campaña sí
+-- trae su PDF, el paso 4 le creó la foja y el 6 no la tocó porque la
+-- inscripción ya existía: aquí se liga, o la imagen quedaría colgando de una
+-- foja que ninguna inscripción ve. Solo se llena el `foja_id` vacío, en el
+-- mismo tomo; nada que ya tuviera foja cambia.
+UPDATE visor_inscripciones i
+   SET foja_id = f.id
+  FROM pemr_norm n
+  JOIN visor_delegaciones d ON lower(d.nombre) = lower(n.delegacion)
+  JOIN visor_secciones   sc ON sc.numero = n.seccion_num
+  JOIN visor_tomos        t ON t.delegacion_id  = d.id
+                           AND t.seccion_id     = sc.id
+                           AND t.numero_romano  = n.numero_romano
+                           AND t.volumen        = n.volumen
+                           AND t.oficina_codigo = n.oficina_codigo
+  JOIN visor_fojas        f ON f.tomo_id     = t.id
+                           AND f.numero_foja = n.inscripcion_texto
+ WHERE i.foja_id IS NULL
+   AND i.tomo_id = t.id
+   AND lower(i.asignacion) = lower(n.asignacion);
+
 -- ── 7. Cuentas ────────────────────────────────────────────────────────────
 \echo ''
 \echo '── Resultado de la carga ────────────────────────────────────────────'
@@ -263,10 +291,26 @@ SELECT count(*) AS sin_registrar
     WHERE i.version = n.campania AND i.ruta_storage = n.ruta_storage);
 
 \echo ''
+\echo 'Fojas de la campaña sin inscripción que las vea (debe ser 0):'
+SELECT count(*) AS fojas_huerfanas
+  FROM visor_fojas f
+ WHERE f.tomo_id IN (SELECT id FROM visor_tomos WHERE oficina_codigo <> '')
+   AND EXISTS (SELECT 1 FROM visor_imagenes_foja i
+                WHERE i.foja_id = f.id AND i.version IN (SELECT DISTINCT campania FROM pemr_carga))
+   AND NOT EXISTS (SELECT 1 FROM visor_inscripciones x WHERE x.foja_id = f.id);
+
+\echo ''
 \echo 'Inscripciones que ahora existen en más de una campaña:'
 SELECT count(*) AS en_varias_campanias FROM (
   SELECT f.id FROM visor_fojas f
     JOIN visor_imagenes_foja i ON i.foja_id = f.id
    GROUP BY f.id HAVING count(DISTINCT i.version) > 1) x;
+-- La campaña ya tiene documentos en PRISMA: deja de verse "pendiente" en el
+-- filtro. Va aquí y no en una migración para que nunca se encienda antes de
+-- que su acervo esté cargado.
+UPDATE visor_campanias SET estado = 'cargada'
+ WHERE estado = 'pendiente'
+   AND clave IN (SELECT DISTINCT campania FROM pemr_carga)
+   AND EXISTS (SELECT 1 FROM visor_imagenes_foja i WHERE i.version = visor_campanias.clave);
 
 COMMIT;

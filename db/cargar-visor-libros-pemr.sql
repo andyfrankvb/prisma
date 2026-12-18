@@ -78,12 +78,7 @@ END $$;
 CREATE TEMP TABLE libros_norm ON COMMIT DROP AS
 SELECT
   l.campania,
-  CASE lower(normalize(btrim(l.municipio), NFC))
-    WHEN 'othón p. blanco' THEN 'Chetumal'
-    WHEN 'benito juárez'   THEN 'Cancun'
-    WHEN 'solidaridad'     THEN 'Playa del Carmen'
-    ELSE btrim(l.municipio)
-  END                                                                   AS delegacion,
+  visor_nombre_delegacion(btrim(l.municipio))                           AS delegacion,
   l.seccion_num,
   btrim(l.tomo)                                                         AS numero_romano,
   -- 01_02 → 1_2, como los libros del SID.
@@ -174,5 +169,12 @@ SELECT count(*) AS sin_registrar
   FROM libros_norm n
  WHERE NOT EXISTS (SELECT 1 FROM visor_imagenes_foja i
                     WHERE i.ruta_storage = n.ruta_storage AND i.version = n.campania);
+-- La campaña ya tiene documentos en PRISMA: deja de verse "pendiente" en el
+-- filtro. Va aquí y no en una migración para que nunca se encienda antes de
+-- que su acervo esté cargado.
+UPDATE visor_campanias SET estado = 'cargada'
+ WHERE estado = 'pendiente'
+   AND clave IN (SELECT DISTINCT campania FROM libros_carga)
+   AND EXISTS (SELECT 1 FROM visor_imagenes_foja i WHERE i.version = visor_campanias.clave);
 
 COMMIT;

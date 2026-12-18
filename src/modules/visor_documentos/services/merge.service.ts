@@ -21,7 +21,10 @@ import { resolverImagenFoja } from './imagen.service';
 
 const MAX_PAGINAS_MERGE = 200;
 
-export async function mergeRangoPdf(tomoId: number, desde: number, hasta: number): Promise<Buffer> {
+/** `permitidas`: digitalizaciones que la persona puede ver (null = todas). */
+export async function mergeRangoPdf(
+  tomoId: number, desde: number, hasta: number, permitidas: string[] | null = null,
+): Promise<Buffer> {
   if (!Number.isInteger(desde) || !Number.isInteger(hasta) || desde < 1 || hasta < desde) {
     throw new AppError('Rango de páginas inválido', 422);
   }
@@ -45,7 +48,16 @@ export async function mergeRangoPdf(tomoId: number, desde: number, hasta: number
   const pdfDoc = await PDFDocument.create();
 
   for (const foja of fojas) {
-    const { rutaAbsoluta, formato } = await resolverImagenFoja(foja.id);
+    // Una foja sin digitalización permitida no entra al PDF: no se le entrega
+    // a nadie una imagen que no puede ver.
+    let resuelta;
+    try {
+      resuelta = await resolverImagenFoja(foja.id, undefined, permitidas);
+    } catch (e) {
+      if (e instanceof AppError && e.statusCode === 403) continue;
+      throw e;
+    }
+    const { rutaAbsoluta, formato } = resuelta;
 
     if (formato.toLowerCase() === 'pdf') {
       const pdfBytes = await fs.promises.readFile(rutaAbsoluta);
@@ -65,5 +77,8 @@ export async function mergeRangoPdf(tomoId: number, desde: number, hasta: number
     pagina.drawImage(pngImage, { x: 0, y: 0, width, height });
   }
 
+  if (pdfDoc.getPageCount() === 0) {
+    throw new AppError('Ninguna página del rango está en las digitalizaciones que tienes permitidas', 403);
+  }
   return Buffer.from(await pdfDoc.save());
 }

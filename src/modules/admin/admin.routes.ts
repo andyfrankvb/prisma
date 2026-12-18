@@ -24,6 +24,11 @@ import {
   habilitarModulo,
   revocarModulo,
   cambiarVerObservaciones,
+  cambiarGenerarDictamen,
+  cambiarGenerarTranscripcion,
+  cambiarFiltrarDigitalizacion,
+  cambiarDescargarVisor,
+  cambiarAlcanceVisor,
   listarFlujos,
   actualizarFlujo,
   eliminarFlujoUnidad,
@@ -63,6 +68,11 @@ router.get('/usuarios/:id/modulos',                 listarModulosUsuario);
 router.post('/usuarios/:id/modulos/:moduloId',      habilitarModulo);
 router.delete('/usuarios/:id/modulos/:moduloId',    revocarModulo);
 router.patch('/usuarios/:id/modulos/:moduloId/observaciones', cambiarVerObservaciones);
+router.patch('/usuarios/:id/modulos/:moduloId/transcripcion', cambiarGenerarTranscripcion);
+router.patch('/usuarios/:id/modulos/:moduloId/dictamen',      cambiarGenerarDictamen);
+router.patch('/usuarios/:id/modulos/:moduloId/digitalizaciones', cambiarFiltrarDigitalizacion);
+router.patch('/usuarios/:id/modulos/:moduloId/descarga',      cambiarDescargarVisor);
+router.patch('/usuarios/:id/modulos/:moduloId/alcance-visor', cambiarAlcanceVisor);
 
 // ── Flujos ────────────────────────────────────────────────────
 router.get('/flujos',                                          listarFlujos);

@@ -27,7 +27,8 @@ export type NombreIcono =
   | 'papelera' | 'engranaje' | 'correo' | 'edificio' | 'etiqueta'
   | 'informacion' | 'grafica' | 'tendenciaBaja' | 'regresarIzq' | 'regresarDer'
   | 'flechaIzq' | 'flechaDer' | 'flechaArriba' | 'flechaAbajo' | 'enviar' | 'historial'
-  | 'zoomMas' | 'zoomMenos' | 'ampliar' | 'balanza';
+  | 'zoomMas' | 'zoomMenos' | 'ampliar' | 'balanza'
+  | 'girarIzq' | 'girarDer' | 'imprimir' | 'panelIzq';
 
 /** Trazos de cada ícono, sobre un lienzo de 24×24. */
 const TRAZOS: Record<NombreIcono, React.ReactNode> = {
@@ -69,6 +70,10 @@ const TRAZOS: Record<NombreIcono, React.ReactNode> = {
   grafica:       <><line x1="4" y1="20" x2="20" y2="20" /><rect x="6" y="12" width="3" height="6" /><rect x="11" y="8" width="3" height="10" /><rect x="16" y="4" width="3" height="14" /></>,
   tendenciaBaja: <><polyline points="3 7 9 13 13 9 21 17" /><polyline points="21 12 21 17 16 17" /></>,
 
+  girarIzq:      <><path d="M3 12a9 9 0 1 0 2.6-6.4" /><polyline points="3 3 3 9 9 9" /></>,
+  girarDer:      <><path d="M21 12a9 9 0 1 1-2.6-6.4" /><polyline points="21 3 21 9 15 9" /></>,
+  imprimir:      <><polyline points="6 9 6 3 18 3 18 9" /><rect x="3" y="9" width="18" height="8" rx="2" /><rect x="7" y="14" width="10" height="7" /></>,
+  panelIzq:      <><rect x="3" y="4" width="18" height="16" rx="2" /><line x1="9" y1="4" x2="9" y2="20" /></>,
   regresarIzq:   <><polyline points="9 14 4 9 9 4" /><path d="M20 20v-7a4 4 0 0 0-4-4H4" /></>,
   regresarDer:   <><polyline points="15 14 20 9 15 4" /><path d="M4 20v-7a4 4 0 0 1 4-4h12" /></>,
   flechaIzq:     <><line x1="20" y1="12" x2="4" y2="12" /><polyline points="10 6 4 12 10 18" /></>,

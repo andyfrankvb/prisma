@@ -20,8 +20,8 @@ import type { Consulta, EstadoIntegracionConsultas } from '../types';
 // Mismo catálogo que el legacy (consultas.component.ts) — texto libre en la
 // BD, pero el filtro trabaja con el id numérico de oficina.
 const OFICINAS: { id: number; nombre: string }[] = [
-  { id: 1, nombre: 'Chetumal' },
-  { id: 2, nombre: 'Cancún' },
+  { id: 1, nombre: 'Othón P. Blanco' },
+  { id: 2, nombre: 'Benito Juárez' },
   { id: 3, nombre: 'Playa del Carmen' },
   { id: 4, nombre: 'Cozumel' },
 ];
