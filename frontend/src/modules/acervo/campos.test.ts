@@ -13,6 +13,8 @@
 
 import { describe, expect, it } from 'vitest';
 import { CAMPOS_IDENTIFICACION, filtrosInmueble, INMUEBLE_VACIO, mostrarFoliosRpp } from './campos';
+import { COLUMNAS_INMUEBLE } from './ResultadosAcervo';
+import type { InmuebleResultado } from './types';
 
 describe('formulario de identificación del inmueble', () => {
   it('el formulario conserva la terminación en un único campo Folio', () => {
@@ -28,6 +30,13 @@ describe('formulario de identificación del inmueble', () => {
 });
 
 describe('presentación de folios RPP', () => {
+  it('distingue números interiores en el listado y conserva los identificadores originales', () => {
+    const columna = COLUMNAS_INMUEBLE.find(c=>c.etiqueta==='No. interior')!;
+    const inmueble = {no_interior:'123'} as InmuebleResultado;
+    expect(columna.valor(inmueble)).toBe('123');
+    expect(columna.valor({...inmueble,no_interior:'1234'})).toBe('1234');
+    expect(COLUMNAS_INMUEBLE.some(c=>c.etiqueta==='Colindancias')).toBe(true);
+  });
   it('muestra todos los RPP vinculados y diferencia disponibilidad de ausencia', () => {
     expect(mostrarFoliosRpp({ rpp_estado: 'vinculado', folios_rpp: ['107301', '207301'] })).toBe('107301 · 207301');
     expect(mostrarFoliosRpp({ rpp_estado: 'sin_coincidencia', folios_rpp: [] })).toBe('Sin correspondencia identificada');

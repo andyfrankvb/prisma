@@ -14,16 +14,16 @@ export interface CampoFormulario<K extends string> {
 }
 
 export const CAMPOS_ANTECEDENTE: CampoFormulario<CampoAntecedente>[] = [
-  { nombre: 'seccion', etiqueta: 'Sección', modo: 'numeric', maximo: 2 },
-  { nombre: 'tomo', etiqueta: 'Tomo', maximo: 40 },
-  { nombre: 'inscripcion', etiqueta: 'Inscripción', maximo: 20 },
-  { nombre: 'volumen', etiqueta: 'Volumen', maximo: 80 },
-  { nombre: 'foja', etiqueta: 'Foja inicial', modo: 'numeric', maximo: 10 },
+  { nombre: 'seccion', etiqueta: 'Sección', maximo: 1000 },
+  { nombre: 'tomo', etiqueta: 'Tomo', maximo: 1000 },
+  { nombre: 'inscripcion', etiqueta: 'Inscripción', maximo: 1000 },
+  { nombre: 'volumen', etiqueta: 'Volumen', maximo: 1000 },
+  { nombre: 'foja', etiqueta: 'Foja inicial', maximo: 1000 },
 ];
 
 export const CAMPOS_IDENTIFICACION: CampoFormulario<CampoInmueble>[] = [
   { nombre: 'folio', etiqueta: 'Folio' },
-  { nombre: 'propietario', etiqueta: 'Propietario' },
+  { nombre: 'propietario', etiqueta: 'Titular' },
   { nombre: 'clave_catastral', etiqueta: 'Clave catastral' },
   { nombre: 'superficie_total', etiqueta: 'Superficie total' },
 ];
@@ -67,33 +67,18 @@ function comprobarDatos(delegacion: number, valores: Record<string, string>): vo
   }
 }
 
-function entero(valor: string, etiqueta: string, maximo: number): number | undefined {
-  if (!valor.trim()) return undefined;
-  const limpio = valor.trim();
-  const numero = Number(limpio);
-  if (!/^\d+$/.test(limpio) || !Number.isSafeInteger(numero) || numero < 1 || numero > maximo) {
-    throw new Error(etiqueta + ' debe ser un número entero entre 1 y ' + maximo + '.');
-  }
-  return numero;
-}
-
 export function filtrosAntecedente(
   delegacion: number, valores: FormularioAntecedente, pagina: number,
   orden: AcervoOrden = { campo: 'folio', direccion: 'asc' },
   precision: 'precisa' | 'aproximada' = 'precisa',
 ): AntecedenteFiltros {
   comprobarDatos(delegacion, valores);
-  const registro = valores.inscripcion.trim();
-  if (registro && !/^\d+$/.test(registro) && !/^\d{1,8}[A-Za-z]$/.test(registro)) {
-    throw new Error('Inscripción debe ser un número o un número seguido de una letra.');
-  }
   return {
     delegacion_id: delegacion, pagina, tamano_pagina: 10,
     orden_por: orden.campo as CampoOrdenAntecedente, orden_direccion: orden.direccion, tipo_busqueda: precision,
-    seccion: entero(valores.seccion, 'Sección', 9),
-    inscripcion: /^\d+$/.test(registro)
-      ? entero(registro, 'Inscripción', 2147483647) : registro.toUpperCase() || undefined,
-    foja: entero(valores.foja, 'Foja inicial', 2147483647),
+    seccion: valores.seccion.trim() || undefined,
+    inscripcion: valores.inscripcion.trim() || undefined,
+    foja: valores.foja.trim() || undefined,
     tomo: valores.tomo.trim().toUpperCase() || undefined,
     volumen: valores.volumen.trim() || undefined,
   };
@@ -108,9 +93,6 @@ export function filtrosInmueble(delegacion: number, valores: FormularioInmueble,
   for (const nombre of CAMPOS_INMUEBLE) {
     const valor = valores[nombre].trim();
     if (valor) filtros[nombre] = valor;
-  }
-  if (filtros.superficie_total && /^\d+([.,]\d+)?$/.test(filtros.superficie_total)) {
-    filtros.superficie_total = filtros.superficie_total.replace(',', '.');
   }
   return filtros;
 }
@@ -134,6 +116,7 @@ export function mostrarFecha(valor: string | null): string {
 
 export function mostrarFoliosRpp(inmueble: { folios_rpp?: string[]; rpp_estado?: string }, compacto = false): string {
   const folios = inmueble.folios_rpp ?? [];
+  if (inmueble.rpp_estado === 'pendiente') return 'Pendiente';
   if (inmueble.rpp_estado === 'no_disponible' || inmueble.rpp_estado === undefined) return 'No disponible';
   if (folios.length && (inmueble.rpp_estado === 'vinculado' || inmueble.rpp_estado === 'parcial')) return folios.join(' · ') + (inmueble.rpp_estado === 'parcial' ? (compacto ? ' · Por verificar' : ' · Hay otras coincidencias por verificar') : '');
   return inmueble.rpp_estado === 'ambiguo' ? (compacto ? 'Por verificar' : 'Coincidencias por verificar') : (compacto ? '—' : 'Sin correspondencia identificada');

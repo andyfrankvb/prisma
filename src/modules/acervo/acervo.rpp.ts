@@ -20,13 +20,11 @@ function clave(alias: string): Record<typeof CLAVES[number], string> {
     volumen: `upper(btrim(${alias}.volumen::text))`, prelacion: `${alias}.nu_prelac`,
     foja_inicial: `${alias}.foja_inicial`, foja_final: `${alias}.foja_final`, fecha: `${alias}.fe_prelac` };
 }
-function camposClave(alias: string): string {
-  const fields = clave(alias);
-  return CLAVES.map(k => `${fields[k]} AS ${k}`).join(', ');
-}
-function coincideClave(alias: string, claves: string): string {
-  const fields = clave(alias);
-  return CLAVES.map(k => `${fields[k]} = ${claves}.${k}`).join(' AND ');
+function claveSql(alias: string): string {
+  // Un valor estructurado conserva las 10 partes sin colisiones por separadores.
+  // Permite a PostgreSQL estimar y cruzar una sola clave en vez de 10 condiciones correlacionadas.
+  const campos = clave(alias);
+  return `jsonb_build_array(${CLAVES.map(k => campos[k]).join(', ')})`;
 }
 function claveCompleta(alias: string, oficina: number): string {
   return `${alias}.nu_ofic = ${oficina} AND ${alias}.nu_folio > 0
@@ -55,38 +53,48 @@ export class AcervoFoliosRpp {
     const counterpart = sentido === 'gisnet' ? this.rpp : this.gisnet;
     const origen = sentido === 'gisnet' ? 'folio_gisnet' : 'folio_rpp';
     const destino = sentido === 'gisnet' ? 'folio_rpp' : 'folio_gisnet';
-    const keys = CLAVES.join(', ');
+    // La clave completa incluye estos tres campos. Reducir por ellos es seguro:
+    // se conservan todos los posibles duplicados y luego se verifican las diez partes.
+    const recorte = (tabla: string) => `SELECT q.nu_folio, q.nu_ofic, q.acto, q.nu_consec, q.tomo,
+        q.seccion, q.volumen, q.nu_prelac, q.foja_inicial, q.foja_final, q.fe_prelac
+      FROM ${tabla} q
+      WHERE q.nu_ofic=${this.oficina} AND (q.nu_prelac,q.nu_consec,q.fe_prelac)
+        IN (SELECT nu_prelac,nu_consec,fe_prelac FROM rpp_anclas)`;
     return `rpp_semillas AS MATERIALIZED (
-      SELECT DISTINCT q.nu_folio::bigint AS numero, ${camposClave('q')}
+      SELECT DISTINCT q.nu_folio::bigint AS numero, ${claveSql('q')} AS clave, q.nu_prelac,q.nu_consec,q.fe_prelac
       FROM ${source} q ${cruzarParametros ? 'CROSS JOIN parametros p' : ''}
       WHERE ${claveCompleta('q', this.oficina)} AND (${condicionSemilla})
+    ), rpp_anclas AS MATERIALIZED (
+      SELECT DISTINCT nu_prelac,nu_consec,fe_prelac FROM rpp_semillas
+    ), rpp_origen_reducido AS MATERIALIZED (
+      ${recorte(source)}
+    ), rpp_destino_reducido AS MATERIALIZED (
+      ${recorte(counterpart)}
     ), rpp_claves AS MATERIALIZED (
-      SELECT DISTINCT ${keys} FROM rpp_semillas
+      SELECT DISTINCT clave FROM rpp_semillas
     ), rpp_contraparte AS MATERIALIZED (
-      SELECT DISTINCT q.nu_folio::bigint AS numero, ${camposClave('q')}
-      FROM ${counterpart} q JOIN rpp_claves k ON ${coincideClave('q', 'k')}
-      WHERE ${claveCompleta('q', this.oficina)}
-    ), rpp_origenes AS MATERIALIZED (
-      SELECT DISTINCT q.nu_folio::bigint AS numero, ${camposClave('q')}
-      FROM ${source} q JOIN rpp_claves k ON ${coincideClave('q', 'k')}
+      SELECT DISTINCT q.nu_folio::bigint AS numero, k.clave
+      FROM rpp_destino_reducido q JOIN rpp_claves k ON ${claveSql('q')} = k.clave
       WHERE ${claveCompleta('q', this.oficina)}
     ), rpp_cantidad_origen AS MATERIALIZED (
-      SELECT ${keys}, count(*) AS cantidad FROM rpp_origenes GROUP BY ${keys}
+      SELECT k.clave, count(DISTINCT q.nu_folio::bigint) AS cantidad
+      FROM rpp_origen_reducido q JOIN rpp_claves k ON ${claveSql('q')} = k.clave
+      WHERE ${claveCompleta('q', this.oficina)}
+      GROUP BY k.clave
     ), rpp_cantidad_destino AS MATERIALIZED (
-      SELECT ${keys}, count(*) AS cantidad FROM rpp_contraparte GROUP BY ${keys}
+      SELECT clave, count(*) AS cantidad FROM rpp_contraparte GROUP BY clave
     ), rpp_parejas AS MATERIALIZED (
       SELECT DISTINCT s.numero AS ${origen}, d.numero AS ${destino},
         (co.cantidad = 1 AND cd.cantidad = 1) AS verificada
-      FROM rpp_semillas s JOIN rpp_contraparte d USING (${keys})
-      JOIN rpp_cantidad_origen co USING (${keys}) JOIN rpp_cantidad_destino cd USING (${keys})
+      FROM rpp_semillas s JOIN rpp_contraparte d USING (clave)
+      JOIN rpp_cantidad_origen co USING (clave) JOIN rpp_cantidad_destino cd USING (clave)
     ), rpp_confirmados AS MATERIALIZED (
       SELECT DISTINCT folio_gisnet, folio_rpp FROM rpp_parejas WHERE verificada
-    ), folios_por_rpp AS MATERIALIZED (
-      SELECT DISTINCT folio_gisnet AS numero_folio FROM rpp_confirmados
     ), `;
   }
 
   async datos(folioGisnet: string): Promise<DatosFoliosRpp> {
+    if (/^-\d{1,19}$/.test(folioGisnet)) return { folios_rpp: [], rpp_estado: 'sin_coincidencia' };
     if (!/^\d{1,19}$/.test(folioGisnet)) throw new Error('El folio GISNET no es válido.');
     const result = await this.connection.raw<{ rows: { folios: string[]; ambiguos: number }[] }>(
       `WITH ${this.ctes('gisnet', 'q.nu_folio = ?::numeric')}resumen AS (
@@ -101,14 +109,14 @@ export class AcervoFoliosRpp {
 
   /** Un solo cruce para todos los folios de la página; no consulta uno por fila. */
   resumenSql(condicionSemilla: string): string {
-    return `WITH ${this.ctes('gisnet', condicionSemilla)}resumen AS (
-      SELECT p.folio_gisnet AS numero_folio,
-        coalesce((SELECT jsonb_agg(c.folio_rpp::text ORDER BY c.folio_rpp)
-          FROM rpp_confirmados c WHERE c.folio_gisnet = p.folio_gisnet), '[]'::jsonb) AS folios_rpp,
-        CASE WHEN bool_or(NOT p.verificada)
-          THEN CASE WHEN bool_or(p.verificada) THEN 'parcial' ELSE 'ambiguo' END
+    return `WITH ${this.ctes('gisnet', condicionSemilla)}pares AS (
+      SELECT folio_gisnet, folio_rpp, bool_or(verificada) AS verificada, bool_or(NOT verificada) AS ambigua
+      FROM rpp_parejas GROUP BY folio_gisnet, folio_rpp
+    ) SELECT folio_gisnet AS numero_folio,
+        coalesce(jsonb_agg(folio_rpp::text ORDER BY folio_rpp) FILTER (WHERE verificada), '[]'::jsonb) AS folios_rpp,
+        CASE WHEN bool_or(ambigua)
+          THEN CASE WHEN bool_or(verificada) THEN 'parcial' ELSE 'ambiguo' END
           ELSE 'vinculado' END AS rpp_estado
-      FROM rpp_parejas p GROUP BY p.folio_gisnet
-    ) SELECT * FROM resumen`;
+      FROM pares GROUP BY folio_gisnet`;
   }
 }

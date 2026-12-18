@@ -27,8 +27,9 @@ export function crearTransporteCancelableAcervo(transporte: typeof fetch) {
     headers.set('X-Acervo-Consulta', id);
     consultas.set(signal, { url: prefijo + '/busquedas/' + id + '/cancelar',
       opciones: { ...opciones, headers: new Headers(headers), method: 'POST', signal: undefined } });
-    try { return await transporte(entrada, { ...opciones, headers }); }
-    finally { consultas.delete(signal); }
+    // fetch resuelve al recibir cabeceras, antes del resultado. El WeakMap debe
+    // conservar la cancelación hasta consumir la última línea del flujo.
+    return transporte(entrada, { ...opciones, headers });
   };
   const cancelarBusqueda = async (signal: AbortSignal): Promise<void> => {
     const consulta = consultas.get(signal);
@@ -40,5 +41,5 @@ export function crearTransporteCancelableAcervo(transporte: typeof fetch) {
       throw new Error(cuerpo?.message ?? 'No se pudo confirmar la cancelación. Vuelve a intentar.');
     }
   };
-  return { pedir, cancelarBusqueda };
+  return { pedir, cancelarBusqueda, finalizar: (signal: AbortSignal) => consultas.delete(signal) };
 }

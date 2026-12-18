@@ -42,7 +42,7 @@ export function useDetalleAcervo(consultar: ConsultarDetalle) {
     peticion.current?.abort();
     const controller = new AbortController();
     peticion.current = controller;
-    setSeleccion({ folio_id: fila.folio_id, folio: fila.folio });
+    setSeleccion({ folio_id: fila.folio_id, folio: fila.folio, coincidencias: fila.coincidencias });
     setAproximado(sugerido);
     setDetalle(null);
     setError(null);

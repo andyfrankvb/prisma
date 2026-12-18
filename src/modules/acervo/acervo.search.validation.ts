@@ -43,28 +43,28 @@ export function leerDelegacion(query: Query): number {
   return entero(query, 'delegacion_id', 4, true)!;
 }
 
-function inscripcion(query: Query): number | string | undefined {
-  const value = texto(query, 'inscripcion', 20);
-  if (value === undefined) return undefined;
-  if (/^\d+$/.test(value)) return entero(query, 'inscripcion', 2147483647);
-  if (/^\d{1,8}[A-Za-z]$/.test(value)) return value.toUpperCase();
-  throw new AppError('Inscripción debe ser un número o un número seguido de una letra.', 400);
-}
 
 function paginacion(query: Query): AcervoPaginacion {
   const tipo = texto(query, 'tipo_busqueda', 20);
   if (tipo !== undefined && tipo !== 'precisa' && tipo !== 'aproximada') {
     throw new AppError('El tipo de búsqueda debe ser precisa o aproximada.', 400);
   }
+  const entrega = texto(query, 'entrega', 20);
+  if (entrega !== undefined && entrega !== 'principales' && entrega !== 'ampliacion') {
+    throw new AppError('La entrega de resultados no es válida.', 400);
+  }
   return {
     ...(tipo ? { tipo_busqueda: tipo as AcervoPaginacion['tipo_busqueda'] } : {}),
+    ...(entrega === 'principales' || entrega === 'ampliacion' ? { entrega } : {}),
     pagina: entero(query, 'pagina', 1000000) ?? 1,
     tamano_pagina: entero(query, 'tamano_pagina', 100) ?? 25,
   };
 }
 
 export function leerAntecedente(query: Query): AntecedenteFiltros {
-  validarClaves(query, ['delegacion_id', 'pagina', 'tamano_pagina', 'seccion', 'tomo', 'volumen', 'inscripcion', 'foja', 'orden_por', 'orden_direccion', 'tipo_busqueda']);
+  validarClaves(query, ['delegacion_id', 'pagina', 'tamano_pagina', 'seccion', 'tomo', 'volumen', 'inscripcion', 'foja', 'orden_por', 'orden_direccion', 'tipo_busqueda', 'alcance', 'entrega']);
+  const alcance = texto(query, 'alcance', 20);
+  if (alcance !== undefined && alcance !== 'folio') throw new AppError('El alcance de antecedentes no es válido.', 400);
   const campo = texto(query, 'orden_por', 30) ?? 'folio';
   const direccion = texto(query, 'orden_direccion', 10)?.toLowerCase() ?? 'asc';
   if (!CAMPOS_ORDEN_ANTECEDENTE.some(permitido => permitido === campo)) {
@@ -75,11 +75,12 @@ export function leerAntecedente(query: Query): AntecedenteFiltros {
   }
   const filtros: AntecedenteFiltros = {
     delegacion_id: leerDelegacion(query), ...paginacion(query),
-    seccion: entero(query, 'seccion', 9),
-    tomo: texto(query, 'tomo', 40),
-    volumen: texto(query, 'volumen', 80),
-    inscripcion: inscripcion(query),
-    foja: entero(query, 'foja', 2147483647),
+    ...(alcance === 'folio' ? { alcance } : {}),
+    seccion: texto(query, 'seccion', 1000),
+    tomo: texto(query, 'tomo', 1000),
+    volumen: texto(query, 'volumen', 1000),
+    inscripcion: texto(query, 'inscripcion', 1000),
+    foja: texto(query, 'foja', 1000),
     orden_por: campo as AntecedenteFiltros['orden_por'], orden_direccion: direccion,
   };
   if ([filtros.seccion, filtros.tomo, filtros.volumen, filtros.inscripcion, filtros.foja].every(value => value === undefined)) {
@@ -89,7 +90,7 @@ export function leerAntecedente(query: Query): AntecedenteFiltros {
 }
 
 export function leerInmueble(query: Query): InmuebleFiltros {
-  validarClaves(query, ['delegacion_id', 'pagina', 'tamano_pagina', 'tipo_busqueda', 'orden_por', 'orden_direccion', ...CAMPOS_INMUEBLE]);
+  validarClaves(query, ['delegacion_id', 'pagina', 'tamano_pagina', 'tipo_busqueda', 'orden_por', 'orden_direccion', 'entrega', ...CAMPOS_INMUEBLE]);
   const campo = texto(query, 'orden_por', 30) ?? 'folio';
   const direccion = texto(query, 'orden_direccion', 10)?.toLowerCase() ?? 'asc';
   if (!CAMPOS_ORDEN_INMUEBLE.some(permitido => permitido === campo)) {
@@ -101,16 +102,8 @@ export function leerInmueble(query: Query): InmuebleFiltros {
   const filtros: InmuebleFiltros = { delegacion_id: leerDelegacion(query), ...paginacion(query),
     orden_por: campo as InmuebleFiltros['orden_por'], orden_direccion: direccion };
   for (const campo of CAMPOS_INMUEBLE) {
-    const value = texto(query, campo, campo === 'colindancias' ? 1000 : 200);
-    if (value === undefined) continue;
-    if (campo === 'superficie_total') {
-      filtros[campo] = /^\d+([.,]\d+)?$/.test(value) ? value.replace(',', '.') : value;
-    } else {
-      if (campo === 'propietario' && !/[\p{L}\p{N}]/u.test(value)) {
-        throw new AppError('Propietario debe contener al menos una palabra o número.', 400);
-      }
-      filtros[campo] = value;
-    }
+    const value = texto(query, campo, 1000);
+    if (value !== undefined) filtros[campo] = value;
   }
   if (CAMPOS_INMUEBLE.every(campo => filtros[campo] === undefined)) {
     throw new AppError('Ingresa al menos un dato del inmueble además de la delegación.', 400);
@@ -120,7 +113,8 @@ export function leerInmueble(query: Query): InmuebleFiltros {
 
 export function leerDetalle(folioId: string, query: Query): { folioId: string; delegacionId: number } {
   validarClaves(query, ['delegacion_id']);
-  if (!/^\d{1,19}$/.test(folioId) || BigInt(folioId) < 1n || BigInt(folioId) > 9223372036854775807n) {
+  if (!/^-?\d{1,19}$/.test(folioId) || BigInt(folioId) === 0n
+    || BigInt(folioId) < -9223372036854775808n || BigInt(folioId) > 9223372036854775807n) {
     throw new AppError('El identificador interno del folio es inválido.', 400);
   }
   return { folioId: BigInt(folioId).toString(), delegacionId: leerDelegacion(query) };

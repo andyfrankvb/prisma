@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { AcervoBusqueda, AcervoOrden, CampoOrdenAcervo, FilaAcervo, TipoCoincidenciaAcervo } from './types';
+import type { AcervoBusqueda, AcervoOrden, CampoOrdenAcervo, EntregaAcervo, FilaAcervo, TipoCoincidenciaAcervo } from './types';
 
 type Consultar<F, R extends FilaAcervo> = (
   delegacion: number, filtros: F, pagina: number, signal: AbortSignal, orden: AcervoOrden, precision: TipoCoincidenciaAcervo,
+  avance: (datos: AcervoBusqueda<R>) => void,
+  entrega?: EntregaAcervo,
 ) => Promise<AcervoBusqueda<R>>;
 interface PeticionBusqueda {
   controller: AbortController;
@@ -17,6 +19,7 @@ export function useBusquedaAcervo<F extends Record<string, string>, R extends Fi
   const [formulario, setFormulario] = useState<F>(inicial);
   const [precision, setPrecision] = useState<TipoCoincidenciaAcervo>('precisa');
   const [resultado, setResultado] = useState<AcervoBusqueda<R> | null>(null);
+  const [ampliando, setAmpliando] = useState(false);
   const [cargando, setCargando] = useState(false);
   const [cancelando, setCancelando] = useState(false);
   const [errorCancelacion, setErrorCancelacion] = useState<string | null>(null);
@@ -24,12 +27,12 @@ export function useBusquedaAcervo<F extends Record<string, string>, R extends Fi
   const [orden, setOrden] = useState<AcervoOrden>({ campo: 'folio', direccion: 'asc' });
   const peticion = useRef<PeticionBusqueda | null>(null);
 
-  // Cambiar de formulario o cerrar la vista abandona la espera HTTP; nunca
-  // envia una cancelacion SQL automatica. Solo cancelarBusqueda hace el POST.
+  // Al abandonar el GET, el servidor cancela su propia sesión de búsqueda.
+  // El botón explícito espera además la confirmación del POST autenticado.
   const cancelar = useCallback(() => {
     peticion.current?.controller.abort();
     peticion.current = null;
-    setCargando(false);
+    setCargando(false); setAmpliando(false);
     setCancelando(false);
     setErrorCancelacion(null);
   }, []);
@@ -51,7 +54,7 @@ export function useBusquedaAcervo<F extends Record<string, string>, R extends Fi
         const mensaje = fallo instanceof Error ? fallo.message : 'No se pudo confirmar la cancelación. Vuelve a intentar.';
         if (actual.completada) {
           peticion.current = null;
-          setCargando(false);
+          setCargando(false); setAmpliando(false);
           setError(mensaje);
         } else setErrorCancelacion(mensaje);
       }
@@ -81,15 +84,22 @@ export function useBusquedaAcervo<F extends Record<string, string>, R extends Fi
     setOrden({ campo: 'folio', direccion: 'asc' });
   };
 
-  const buscar = async (delegacion: number, pagina = 1, nuevoOrden = orden) => {
+  const buscar = async (delegacion: number, pagina = 1, nuevoOrden = orden, entrega?: EntregaAcervo) => {
     cancelar();
     const actual: PeticionBusqueda = { controller: new AbortController(), solicitadaCancelacion: false, completada: false };
     peticion.current = actual;
     setError(null);
     // Conserva la tabla para mantener anchos y desplazamiento al ordenar o paginar.
-    setCargando(true);
+    setCargando(entrega !== 'ampliacion');
+    setAmpliando(entrega === 'ampliacion');
     try {
-      const datos = await consultar(delegacion, { ...formulario }, pagina, actual.controller.signal, nuevoOrden, precision);
+      const datos = await consultar(delegacion, { ...formulario }, pagina, actual.controller.signal, nuevoOrden, precision, principales => {
+        if (peticion.current !== actual || actual.controller.signal.aborted || actual.solicitadaCancelacion) return;
+        setResultado(principales);
+        setOrden(principales.orden ?? nuevoOrden);
+        setAmpliando(true);
+        setCargando(false);
+      }, entrega);
       if (peticion.current === actual && !actual.controller.signal.aborted && !actual.solicitadaCancelacion) {
         setResultado(datos);
         setOrden(datos.orden ?? nuevoOrden);
@@ -102,7 +112,7 @@ export function useBusquedaAcervo<F extends Record<string, string>, R extends Fi
       actual.completada = true;
       if (peticion.current === actual && !actual.solicitadaCancelacion) {
         peticion.current = null;
-        setCargando(false);
+        setCargando(false); setAmpliando(false);
       }
     }
   };
@@ -110,9 +120,15 @@ export function useBusquedaAcervo<F extends Record<string, string>, R extends Fi
   const ordenar = (delegacion: number, campo: CampoOrdenAcervo) => buscar(delegacion, 1, {
     campo, direccion: orden.campo === campo && orden.direccion === 'asc' ? 'desc' : 'asc',
   });
+  const paginar = (delegacion: number, pagina: number) => buscar(delegacion, pagina, orden,
+    resultado?.provisional && typeof resultado.hay_mas_principales === 'boolean' ? 'principales' : undefined);
+  const completar = (delegacion: number) => {
+    if (!resultado?.provisional || typeof resultado.hay_mas_principales !== 'boolean' || cargando || ampliando) return;
+    return buscar(delegacion, resultado.pagina, resultado.orden ?? orden, 'ampliacion');
+  };
 
   useEffect(() => () => { peticion.current?.controller.abort(); }, []);
 
-  return { formulario, resultado, cargando, cancelando, errorCancelacion, error, orden, precision,
-    cambiarPrecision, cambiar, buscar, ordenar, limpiar, invalidar, cancelar, cancelarBusqueda };
+  return { formulario, resultado, cargando, ampliando, cancelando, errorCancelacion, error, orden, precision,
+    cambiarPrecision, cambiar, buscar, ordenar, paginar, completar, limpiar, invalidar, cancelar, cancelarBusqueda };
 }

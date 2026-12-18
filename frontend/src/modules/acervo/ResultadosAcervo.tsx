@@ -1,8 +1,11 @@
+import { VistaPreviaAcervo, useVistaPreviaAcervo } from './VistaPreviaAcervo';
 import React from 'react';
 import { Icono } from '../../components/Icono';
 import { CLASE_SECUNDARIO } from './CamposAcervo';
-import { mostrarDato, mostrarSuperficie, mostrarFoliosRpp } from './campos';
+import { mostrarDato, mostrarFoliosRpp } from './campos';
 import { IconoOrdenAcervo } from './IconoOrdenAcervo';
+import { CeldaAcervo } from './CeldaAcervo';
+import { superficieFicha } from './MotivosAcervo';
 import type {
   AcervoBusqueda, AcervoOrden, CampoOrdenAcervo, AntecedenteResultado, FilaAcervo, InmuebleResultado,
 } from './types';
@@ -12,13 +15,11 @@ export interface ColumnaAcervo<T> {
   ordenarPor?: CampoOrdenAcervo;
   numerica?: boolean;
   ancho?: number;
-  valor: (fila: T) => React.ReactNode;
+  valor: (fila: T) => string;
 }
 
-// Los 23,793 folios del respaldo de Cozumel tienen como máximo 7 dígitos.
+// La misma anchura fija permite conservar Folio y F.R.E. al desplazar la tabla.
 export const ANCHO_FOLIO_ACERVO = 112;
-export const anchoColumnaAcervo = (porcentaje: number) =>
-  `calc(${porcentaje}% - ${ANCHO_FOLIO_ACERVO * porcentaje / 100}px)`;
 
 export const COLUMNAS_ANTECEDENTE: ColumnaAcervo<AntecedenteResultado>[] = [
   { etiqueta: 'Folio', ordenarPor: 'folio', valor: (fila) => fila.folio },
@@ -34,16 +35,23 @@ export const COLUMNAS_ANTECEDENTE: ColumnaAcervo<AntecedenteResultado>[] = [
 ];
 
 export const COLUMNAS_INMUEBLE: ColumnaAcervo<InmuebleResultado>[] = [
-  { etiqueta: 'Folio', ordenarPor: 'folio', valor: (fila) => fila.folio },
-  { etiqueta: 'F.R.E.', ordenarPor: 'fre', ancho: 9, numerica: true, valor: (fila) => mostrarFoliosRpp(fila, true) },
-  { etiqueta: 'Propietario', ancho: 20, valor: (fila) => fila.propietarios.join(' · ') || '—' },
-  { etiqueta: 'Clave catastral', ordenarPor: 'clave_catastral', ancho: 13, numerica: true, valor: (fila) => mostrarDato(fila.clave_catastral) },
-  { etiqueta: 'Superficie total', ordenarPor: 'superficie_total', ancho: 11, numerica: true, valor: (fila) => mostrarSuperficie(fila.superficie_total, fila.unidad_superficie) },
-  { etiqueta: 'Calle', ancho: 14, valor: (fila) => mostrarDato(fila.calle) },
-  { etiqueta: 'Colonia', ancho: 10, valor: (fila) => mostrarDato(fila.colonia) },
-  { etiqueta: 'Lote', ordenarPor: 'lote', ancho: 5, numerica: true, valor: (fila) => mostrarDato(fila.lote) },
-  { etiqueta: 'Manzana', ordenarPor: 'manzana', ancho: 6, numerica: true, valor: (fila) => mostrarDato(fila.manzana) },
-  { etiqueta: 'Localidad', ancho: 12, valor: (fila) => mostrarDato(fila.localidad) },
+  { etiqueta: 'Folio', ordenarPor: 'folio', ancho: 112, valor: f=>f.folio },
+  { etiqueta: 'F.R.E.', numerica: true, ordenarPor: 'fre', ancho: 144, valor: f=>mostrarFoliosRpp(f,true) },
+  { etiqueta: 'Titulares', ordenarPor: 'propietario', ancho: 300, valor: f=>f.propietarios.join(' · ') || '—' },
+  { etiqueta: 'Clave catastral', ordenarPor: 'clave_catastral', ancho: 170, valor: f=>mostrarDato(f.clave_catastral) },
+  { etiqueta: 'Superficie total', numerica: true, ordenarPor: 'superficie_total', ancho: 150, valor: f=>superficieFicha(f.superficie_total,f.unidad_superficie) },
+  { etiqueta: 'Calle', ordenarPor: 'calle', ancho: 260, valor: f=>mostrarDato(f.calle) },
+  { etiqueta: 'No. exterior', numerica: true, ancho: 120, valor: f=>mostrarDato(f.no_exterior) },
+  { etiqueta: 'No. interior', numerica: true, ancho: 120, valor: f=>mostrarDato(f.no_interior) },
+  { etiqueta: 'Colonia', ordenarPor: 'colonia', ancho: 200, valor: f=>mostrarDato(f.colonia) },
+  { etiqueta: 'Lote', numerica: true, ordenarPor: 'lote', ancho: 110, valor: f=>mostrarDato(f.lote) },
+  { etiqueta: 'Manzana', numerica: true, ordenarPor: 'manzana', ancho: 120, valor: f=>mostrarDato(f.manzana) },
+  { etiqueta: 'Localidad', ordenarPor: 'localidad', ancho: 180, valor: f=>mostrarDato(f.localidad) },
+  { etiqueta: 'Supermanzana', numerica: true, ancho: 130, valor: f=>mostrarDato(f.super_manzana) },
+  { etiqueta: 'Fraccionamiento', ancho: 210, valor: f=>mostrarDato(f.fraccionamiento) },
+  { etiqueta: 'Condominio', ancho: 210, valor: f=>mostrarDato(f.condominio) },
+  { etiqueta: 'Predio conocido', ancho: 260, valor: f=>mostrarDato(f.predio_conocido) },
+  { etiqueta: 'Colindancias', ancho: 300, valor: f=>mostrarDato(f.colindancias) },
 ];
 
 export const CLASE_CABECERA = 'acervo-border-0 acervo-border-b acervo-border-solid acervo-border-borde acervo-bg-fondo acervo-px-4 acervo-py-3 acervo-text-center acervo-text-[10px] acervo-font-bold acervo-uppercase acervo-tracking-wide acervo-text-gris acervo-whitespace-nowrap';
@@ -63,16 +71,22 @@ interface TablaProps<T extends FilaAcervo> {
   onOrden?: (campo: CampoOrdenAcervo) => void;
   cargando?: boolean;
   anchoMinimo?: number;
+  terminos?: string[];
 }
 
+const columnaMinima = (etiqueta: string) => Math.min(175, 42 + etiqueta.length * 7);
+
 export function TablaAcervo<T extends FilaAcervo>({
-  nombre, filas, columnas, claveFila, onSeleccionar, sugerida = false, seleccionado, orden, onOrden, cargando = false, anchoMinimo = 1000,
+  nombre, filas, columnas, claveFila, onSeleccionar, sugerida = false, seleccionado, orden, onOrden, cargando = false, anchoMinimo = 1000, terminos = [],
 }: TablaProps<T>) {
-  return <div className="acervo-overflow-x-auto acervo-rounded-b-xl" tabIndex={0} aria-label={'Desplazamiento de ' + nombre}>
+  const previa = useVistaPreviaAcervo();
+  React.useEffect(() => { previa.cerrar(); }, [filas, cargando, previa.cerrar]);
+  const anchos = columnas.map((c,i)=>i===0 ? ANCHO_FOLIO_ACERVO : i===1 ? 144 : Math.max(116, columnaMinima(c.etiqueta), c.ancho ?? 140));
+  return <div className="acervo-tabla-desplazamiento acervo-overflow-x-auto acervo-rounded-b-xl" tabIndex={0} aria-label={'Desplazamiento de ' + nombre}>
     <table aria-label={nombre} className="acervo-tabla-fija acervo-w-full acervo-border-collapse"
-      style={{ minWidth: anchoMinimo }}>
+      style={{ minWidth: Math.max(anchoMinimo,anchos.reduce((a,b)=>a+b,0)) }}>
       <colgroup>{columnas.map((columna, indice) => <col key={columna.etiqueta}
-        style={{ width: indice === 0 ? ANCHO_FOLIO_ACERVO : anchoColumnaAcervo(columna.ancho ?? 100 / (columnas.length - 1)) }} />)}</colgroup>
+        style={{ width: anchos[indice] }} />)}</colgroup>
       <thead><tr>{columnas.map((columna) => {
         const campo = columna.ordenarPor;
         const ordenable = Boolean(campo && onOrden);
@@ -92,37 +106,50 @@ export function TablaAcervo<T extends FilaAcervo>({
       })}</tr></thead>
       <tbody>{filas.map((fila) =>
           <tr key={claveFila(fila)} tabIndex={cargando ? -1 : 0}
+            aria-describedby={previa.ancla?.fila === fila ? previa.id : undefined}
+            onMouseEnter={e => { if (!cargando) previa.programar(fila, e.currentTarget, e.clientX); }}
+            onMouseLeave={previa.salir}
+            onFocus={e => {
+              if (!cargando && e.target === e.currentTarget && e.currentTarget.matches(':focus-visible'))
+                previa.programar(fila, e.currentTarget, e.currentTarget.getBoundingClientRect().left + 90);
+            }}
+            onBlur={previa.cerrar}
             aria-label={'Folio ' + fila.folio} aria-selected={seleccionado === fila.folio_id} aria-disabled={cargando}
             className={'acervo-fila-interactiva ' + (seleccionado === fila.folio_id ? 'acervo-fila-seleccionada' : 'hover:acervo-bg-fondo/70')}
             onClick={(evento) => { if (!cargando) onSeleccionar(fila, sugerida, evento.currentTarget); }}
             onKeyDown={(evento) => {
               if (evento.target === evento.currentTarget && (evento.key === 'Enter' || evento.key === ' ')) {
                 evento.preventDefault();
+                previa.cerrar();
                 if (!cargando) onSeleccionar(fila, sugerida, evento.currentTarget);
               }
             }}>
             {columnas.map((columna, columnaIndice) => <td key={columna.etiqueta} className={columnaIndice === 0 ? CLASE_CELDA_FOLIO : columna.numerica ? CLASE_CELDA_NUMERICA : CLASE_CELDA}>
-              {columnaIndice === 0
-                ? <button type="button" aria-label={'Ver folio ' + fila.folio}
-                    disabled={cargando} aria-haspopup="dialog" aria-expanded={seleccionado === fila.folio_id}
-                    className="acervo-border-0 acervo-bg-transparent acervo-p-0 acervo-font-inherit acervo-font-bold acervo-text-guinda acervo-underline acervo-decoration-guinda/25 acervo-underline-offset-4 acervo-cursor-pointer hover:acervo-decoration-guinda focus-visible:acervo-outline focus-visible:acervo-outline-guinda"
-                    onClick={(evento) => { evento.stopPropagation(); if (!cargando) onSeleccionar(fila, sugerida, evento.currentTarget); }}>{fila.folio}</button>
-                : columna.valor(fila)}
+              <CeldaAcervo valor={columna.valor(fila)} etiqueta={columna.etiqueta} terminos={[...terminos, ...(fila.coincidencias ?? []).map(m => m.criterio ?? '')]}
+                deshabilitada={cargando} abrirDetalle={columnaIndice === 0
+                  ? origen=>onSeleccionar(fila,sugerida,origen) : undefined}/>
+
             </td>)}
           </tr>
       )}</tbody>
     </table>
+    <VistaPreviaAcervo previa={previa} />
   </div>;
 }
 
-interface Props<T extends FilaAcervo> extends Pick<TablaProps<T>, 'columnas' | 'claveFila' | 'onSeleccionar' | 'seleccionado' | 'orden' | 'onOrden'> {
+interface Props<T extends FilaAcervo> extends Pick<TablaProps<T>, 'columnas' | 'claveFila' | 'onSeleccionar' | 'seleccionado' | 'orden' | 'onOrden' | 'terminos'> {
   resultado: AcervoBusqueda<T> | null;
   cargando: boolean;
   onPagina: (pagina: number) => void;
+  onCompletar?: () => void;
+  ampliando?: boolean;
+  cancelar?: () => void;
+  cancelando?: boolean;
+  errorCancelacion?: string | null;
 }
 
 export function ResultadosAcervo<T extends FilaAcervo>({
-  resultado, cargando, onPagina, columnas, claveFila, onSeleccionar, seleccionado, orden, onOrden,
+  resultado, cargando, ampliando, cancelar, cancelando, errorCancelacion, onPagina, onCompletar, columnas, claveFila, onSeleccionar, seleccionado, orden, onOrden, terminos = [],
 }: Props<T>) {
   if (cargando && !resultado) return <div role="status" className="acervo-mt-6 acervo-rounded-xl acervo-border acervo-border-solid acervo-border-borde acervo-bg-white acervo-p-10 acervo-text-center acervo-text-sm acervo-text-gris">Buscando coincidencias…</div>;
   if (!resultado) return <div className="acervo-mt-6 acervo-rounded-xl acervo-border acervo-border-dashed acervo-border-borde acervo-bg-white/70 acervo-p-8 acervo-text-center">
@@ -131,18 +158,25 @@ export function ResultadosAcervo<T extends FilaAcervo>({
   </div>;
 
   const antecedentes = resultado.unidad_resultado === 'antecedentes';
+  const porCampos = resultado.alcance_antecedente === 'campos';
+  const totalPendiente = resultado.provisional && !porCampos;
+  const navegarSinTotal = totalPendiente && typeof resultado.hay_mas_principales === 'boolean';
+  const haySiguiente = navegarSinTotal ? resultado.hay_mas_principales : resultado.pagina < resultado.paginas_totales;
   const desde = resultado.resultados.length ? (resultado.pagina - 1) * resultado.tamano_pagina + 1 : 0;
   const hasta = desde ? desde + resultado.resultados.length - 1 : 0;
   return <section className="acervo-mt-6 acervo-space-y-4" aria-label="Resultados de la búsqueda" aria-live="polite" aria-busy={cargando}>
+    {resultado.advertencia_cobertura && <p role="status" className="acervo-m-0 acervo-text-xs acervo-text-gris">{resultado.advertencia_cobertura}</p>}
     <div className="acervo-rounded-xl acervo-border acervo-border-solid acervo-border-borde acervo-bg-white acervo-shadow-panel">
       <div className="acervo-flex acervo-flex-wrap acervo-items-center acervo-justify-between acervo-gap-3 acervo-px-5 acervo-py-4">
         <div>
-          <h2 className="acervo-m-0 acervo-text-sm acervo-font-bold acervo-text-guinda-oscuro">Coincidencias de búsqueda: {resultado.total_resultados}</h2>
+          <h2 className="acervo-m-0 acervo-text-sm acervo-font-bold acervo-text-guinda-oscuro">
+            {totalPendiente ? `Coincidencias mostradas: ${resultado.resultados.length}` : `Coincidencias en los campos capturados: ${resultado.total_resultados}`}
+          </h2>
           <p className="acervo-mb-0 acervo-mt-1 acervo-text-xs acervo-text-gris">
             {antecedentes
-              ? (resultado.total_resultados === 1 ? 'Antecedente coincidente · ' : 'Antecedentes coincidentes · ')
-                + resultado.total_folios + (resultado.total_folios === 1 ? ' folio distinto.' : ' folios distintos.')
-              : 'Folios que cumplen todos los datos capturados.'}
+              ? porCampos ? 'Un folio por fila. Se muestra el antecedente que coincide con los campos capturados.'
+                : 'Un folio por fila. Se muestra su primer antecedente. El detalle conserva los motivos de coincidencia.'
+              : 'Folios que contienen todos los criterios en sus datos registrales.'}
           </p>
         </div>
         <span role={cargando ? 'status' : undefined} className="acervo-estado-resultados acervo-rounded-full acervo-bg-fondo acervo-px-3 acervo-py-1.5 acervo-text-[11px] acervo-text-carbon">{cargando ? 'Actualizando…' : resultado.delegacion.nombre}</span>
@@ -150,26 +184,48 @@ export function ResultadosAcervo<T extends FilaAcervo>({
       {resultado.advertencia_rpp && resultado.total_resultados > 0 && <p role="status" className="acervo-m-0 acervo-px-5 acervo-pb-3 acervo-text-xs acervo-text-guinda">{resultado.advertencia_rpp}</p>}
       {resultado.total_resultados === 0
         ? <div className="acervo-border-0 acervo-border-t acervo-border-solid acervo-border-borde acervo-px-5 acervo-py-5">
-            <p className="acervo-m-0 acervo-text-xs acervo-font-bold acervo-text-guinda">{resultado.mensaje ?? 'NO SE ENCONTRARON DATOS'}</p>
+            <p className="acervo-m-0 acervo-text-xs acervo-font-bold acervo-text-guinda">
+              {totalPendiente ? 'Sin filas principales en esta página.' : resultado.mensaje ?? 'NO SE ENCONTRARON DATOS'}
+            </p>
           </div>
         : <TablaAcervo nombre={antecedentes ? 'Antecedentes encontrados' : 'Inmuebles encontrados'}
-            filas={resultado.resultados} columnas={columnas} claveFila={claveFila}
+            filas={resultado.resultados} columnas={columnas} claveFila={claveFila} terminos={terminos}
             onSeleccionar={onSeleccionar} seleccionado={seleccionado} orden={resultado.orden ?? orden} onOrden={onOrden} cargando={cargando} anchoMinimo={antecedentes ? 1000 : 1200} />}
-      {resultado.total_resultados > 0 && <div className="acervo-flex acervo-flex-wrap acervo-items-center acervo-justify-between acervo-gap-3 acervo-px-5 acervo-py-3">
-        <span className="acervo-text-[11px] acervo-text-gris">{desde ? 'Mostrando ' + desde + '–' + hasta + ' de ' + resultado.total_resultados : 'Esta página no contiene resultados.'}</span>
+      {(navegarSinTotal ? !!desde || resultado.pagina > 1 : !totalPendiente && resultado.paginas_totales > 0) && <div className="acervo-flex acervo-flex-wrap acervo-items-center acervo-justify-between acervo-gap-3 acervo-px-5 acervo-py-3">
+        <span className="acervo-text-[11px] acervo-text-gris">{desde
+          ? `Principales ${desde}–${hasta}${navegarSinTotal ? '' : ' de ' + resultado.total_resultados}`
+          : 'Sin coincidencias principales en esta página.'}</span>
         <nav aria-label="Paginación" className="acervo-flex acervo-items-center acervo-gap-2">
           <button type="button" className={CLASE_SECUNDARIO} disabled={cargando || resultado.pagina <= 1} onClick={() => onPagina(resultado.pagina - 1)} aria-label="Página anterior"><Icono nombre="flechaIzq" size={14} /></button>
-          <span className="acervo-text-xs acervo-text-carbon">Página {resultado.pagina} de {resultado.paginas_totales}</span>
-          <button type="button" className={CLASE_SECUNDARIO} disabled={cargando || resultado.pagina >= resultado.paginas_totales} onClick={() => onPagina(resultado.pagina + 1)} aria-label="Página siguiente"><Icono nombre="flechaDer" size={14} /></button>
+          <span className="acervo-text-xs acervo-text-carbon">Página {resultado.pagina}{navegarSinTotal ? '' : ' de ' + resultado.paginas_totales}</span>
+          <button type="button" className={CLASE_SECUNDARIO} disabled={cargando || !haySiguiente} onClick={() => onPagina(resultado.pagina + 1)} aria-label="Página siguiente"><Icono nombre="flechaDer" size={14} /></button>
         </nav>
       </div>}
     </div>
-    {resultado.total_resultados === 0 && resultado.aproximados.length > 0 && <div className="acervo-rounded-xl acervo-border acervo-border-solid acervo-border-dorado/40 acervo-bg-white">
+    {ampliando && <div className="acervo-flex acervo-items-center acervo-justify-between acervo-gap-3 acervo-px-5 acervo-py-3" role="status">
+      <span className="acervo-text-xs acervo-text-gris">{errorCancelacion || (porCampos ? 'Completando F.R.E.…' : 'Calculando el total, completando F.R.E. y buscando sugerencias…')}</span>
+      <button type="button" className={CLASE_SECUNDARIO} onClick={cancelar} disabled={cancelando}>
+        {cancelando ? 'Cancelando…' : porCampos ? '× Cancelar consulta de F.R.E.' : '× Cancelar sugerencias y conteo'}
+      </button>
+    </div>}
+    {resultado.provisional && !ampliando && !cargando &&
+      <div className="acervo-flex acervo-flex-wrap acervo-items-center acervo-justify-between acervo-gap-3 acervo-px-5">
+        <p className="acervo-m-0 acervo-text-xs acervo-text-gris" role="status">
+          {porCampos ? 'Se conservan las coincidencias. Quedó pendiente la consulta de F.R.E.'
+            : 'Quedan pendientes las sugerencias, el conteo total y los F.R.E.'}
+        </p>
+        {navegarSinTotal && onCompletar &&
+          <button type="button" className={CLASE_SECUNDARIO} onClick={onCompletar}>Completar búsqueda de esta página</button>}
+      </div>}
+    {resultado.aproximados.length > 0 && <div className="acervo-rounded-xl acervo-border acervo-border-solid acervo-border-dorado/40 acervo-bg-white">
       <div className="acervo-px-5 acervo-py-4">
-        <h3 className="acervo-m-0 acervo-text-sm acervo-font-bold acervo-text-dorado-oscuro">Resultados sugeridos: {resultado.aproximados.length}</h3>
+        <h3 className="acervo-m-0 acervo-text-sm acervo-font-bold acervo-text-dorado-oscuro">Resultados Sugeridos: {resultado.total_aproximados}</h3>
       </div>
       <TablaAcervo nombre="Resultados sugeridos" filas={resultado.aproximados.map((item) => item.resultado)}
-        columnas={columnas} claveFila={claveFila} onSeleccionar={onSeleccionar}
+        columnas={[...columnas.slice(0,2), { etiqueta: 'Coincidencia', ancho: 190, valor: fila =>
+          fila.prioridad === 1 ? 'Completa en otro apartado' : 'Parcial o aproximada' }, ...columnas.slice(2)]}
+        claveFila={claveFila} onSeleccionar={onSeleccionar} terminos={terminos}
+        orden={resultado.orden ?? orden} onOrden={onOrden}
         sugerida seleccionado={seleccionado} cargando={cargando} anchoMinimo={antecedentes ? 1000 : 1200} />
     </div>}
   </section>;

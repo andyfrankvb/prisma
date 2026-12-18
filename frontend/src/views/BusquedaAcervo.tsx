@@ -29,14 +29,20 @@ export const BusquedaAcervo: React.FC<Props> = ({ cliente = acervoApi }) => {
   const [catalogoCargando, setCatalogoCargando] = useState(true);
   const [catalogoError, setCatalogoError] = useState<string | null>(null);
   const [intentoCatalogo, setIntentoCatalogo] = useState(0);
+  const [buscarEnTodoFolio, setBuscarEnTodoFolio] = useState(false);
 
   const cancelarConsulta = (signal: AbortSignal) => cliente.cancelarBusqueda
     ? cliente.cancelarBusqueda(signal) : Promise.reject(new Error('Este cliente no permite cancelar la consulta.'));
 
   const antecedentes = useBusquedaAcervo(ANTECEDENTE_VACIO,
-    (delegacion, campos, pagina, signal, orden, precision) => cliente.antecedentes(filtrosAntecedente(delegacion, campos, pagina, orden, precision), signal), cancelarConsulta);
+    (delegacion, campos, pagina, signal, orden, precision, avance, entrega) => cliente.antecedentes({
+      ...filtrosAntecedente(delegacion, campos, pagina, orden, precision),
+      ...(buscarEnTodoFolio ? { alcance: 'folio' as const, entrega } : {}),
+    }, signal, avance), cancelarConsulta);
   const inmuebles = useBusquedaAcervo(INMUEBLE_VACIO,
-    (delegacion, campos, pagina, signal, orden, precision) => cliente.inmuebles(filtrosInmueble(delegacion, campos, pagina, precision, orden), signal), cancelarConsulta);
+    (delegacion, campos, pagina, signal, orden, precision, avance, entrega) => cliente.inmuebles({
+      ...filtrosInmueble(delegacion, campos, pagina, precision, orden), entrega,
+    }, signal, avance), cancelarConsulta);
 
   const detalleAntecedente = useDetalleAcervo(cliente.detalle);
   const detalleInmueble = useDetalleAcervo(cliente.detalle);
@@ -170,19 +176,28 @@ export const BusquedaAcervo: React.FC<Props> = ({ cliente = acervoApi }) => {
           </div>
           <CamposAcervo prefijo="acervo-ant" columnas={5} campos={CAMPOS_ANTECEDENTE} valores={antecedentes.formulario} deshabilitado={sinDelegacion}
             onCambiar={(campo, valor) => { cerrarDetalle(); antecedentes.cambiar(campo, valor); }} />
+          <label className="acervo-mt-3 acervo-flex acervo-items-center acervo-gap-2 acervo-text-xs acervo-text-carbon">
+            <input type="checkbox" checked={buscarEnTodoFolio} disabled={sinDelegacion}
+              onChange={(evento) => { cerrarDetalle(); antecedentes.invalidar(); setBuscarEnTodoFolio(evento.target.checked); }} />
+            Buscar también en otros datos del folio (puede tardar más)
+          </label>
           {antecedentes.error && <p role="alert" className="acervo-mb-0 acervo-mt-4 acervo-text-xs acervo-font-semibold acervo-text-guinda">{antecedentes.error}</p>}
           <div className="acervo-mt-5 acervo-flex acervo-flex-wrap acervo-items-center acervo-justify-end acervo-gap-3 acervo-border-0 acervo-border-t acervo-border-solid acervo-border-borde acervo-pt-4">
             <div className="acervo-flex acervo-flex-wrap acervo-gap-2">
-              <button type="button" className={CLASE_SECUNDARIO} onClick={() => { cerrarDetalle(); antecedentes.limpiar(); }}>Limpiar búsqueda</button>
+              <button type="button" className={CLASE_SECUNDARIO} onClick={() => { cerrarDetalle(); antecedentes.limpiar(); setBuscarEnTodoFolio(false); }}>Limpiar búsqueda</button>
               <button type="submit" className={CLASE_PRIMARIO} disabled={sinDelegacion || antecedentes.cargando}><Icono nombre="buscar" size={15} />{antecedentes.cargando ? 'Buscando…' : 'Buscar antecedente'}</button>
             </div>
           </div>
         </form>
-        <ResultadosAcervo resultado={antecedentes.resultado} cargando={antecedentes.cargando}
+        <ResultadosAcervo resultado={antecedentes.resultado}
+          ampliando={antecedentes.ampliando} cancelar={() => void antecedentes.cancelarBusqueda()} cancelando={antecedentes.cancelando}
+          errorCancelacion={antecedentes.errorCancelacion} cargando={antecedentes.cargando}
+          terminos={Object.values(antecedentes.formulario).filter(Boolean)}
           orden={antecedentes.orden} onOrden={(campo) => { void antecedentes.ordenar(Number(delegacionId), campo); }}
-          columnas={COLUMNAS_ANTECEDENTE} claveFila={(fila) => fila.antecedente_id} seleccionado={detalleAntecedente.seleccion?.folio_id}
+          columnas={COLUMNAS_ANTECEDENTE} claveFila={(fila) => fila.folio_id} seleccionado={detalleAntecedente.seleccion?.folio_id}
           onSeleccionar={(fila, aproximado, origen) => { void seleccionarFolio(fila, aproximado, origen); }}
-          onPagina={(pagina) => { cerrarDetalle(); void antecedentes.buscar(Number(delegacionId), pagina); }} />
+          onPagina={(pagina) => { cerrarDetalle(); void antecedentes.paginar(Number(delegacionId), pagina); }}
+          onCompletar={() => void antecedentes.completar(Number(delegacionId))} />
       </div>
 
       <div role="tabpanel" id="acervo-panel-inmueble" aria-labelledby="acervo-tab-inmueble" hidden={tab !== 'inmueble'}>
@@ -206,11 +221,15 @@ export const BusquedaAcervo: React.FC<Props> = ({ cliente = acervoApi }) => {
             </div>
           </div>
         </form>
-        <ResultadosAcervo resultado={inmuebles.resultado} cargando={inmuebles.cargando}
+        <ResultadosAcervo resultado={inmuebles.resultado}
+          ampliando={inmuebles.ampliando} cancelar={() => void inmuebles.cancelarBusqueda()} cancelando={inmuebles.cancelando}
+          errorCancelacion={inmuebles.errorCancelacion} cargando={inmuebles.cargando}
+          terminos={Object.values(inmuebles.formulario).filter(Boolean)}
           orden={inmuebles.orden} onOrden={(campo) => { cerrarDetalle(); void inmuebles.ordenar(Number(delegacionId), campo); }}
           columnas={COLUMNAS_INMUEBLE} claveFila={(fila) => fila.folio_id} seleccionado={detalleInmueble.seleccion?.folio_id}
           onSeleccionar={(fila, aproximado, origen) => { void seleccionarFolio(fila, aproximado, origen); }}
-          onPagina={(pagina) => { cerrarDetalle(); void inmuebles.buscar(Number(delegacionId), pagina); }} />
+          onPagina={(pagina) => { cerrarDetalle(); void inmuebles.paginar(Number(delegacionId), pagina); }}
+          onCompletar={() => void inmuebles.completar(Number(delegacionId))} />
       </div>
 
       <CargaBusquedaAcervo activa={busquedaActiva.cargando} cancelando={busquedaActiva.cancelando}
