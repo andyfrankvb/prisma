@@ -6,6 +6,7 @@ import {
   CLASE_CABECERA, CLASE_CELDA, CLASE_CELDA_FOLIO, CLASE_CELDA_NUMERICA,
 } from './ResultadosAcervo';
 import { mostrarDato, mostrarFecha, mostrarSuperficie, mostrarFoliosRpp } from './campos';
+import { agruparMotivos, TerminoResaltado } from './MotivosAcervo';
 import type { AcervoFolioDetalle, FilaAcervo } from './types';
 
 interface Props {
@@ -64,6 +65,7 @@ function VentanaDetalleAcervo({ seleccion, aproximado, detalle, cargando, error,
     }
   };
   const inmueble = detalle?.inmueble;
+  const motivos = agruparMotivos(seleccion.coincidencias ?? [], true);
   const datos = inmueble ? [
     ['Folio', inmueble.folio_gisnet ?? inmueble.folio],
     ['F.R.E.', mostrarFoliosRpp(inmueble)],
@@ -120,6 +122,13 @@ function VentanaDetalleAcervo({ seleccion, aproximado, detalle, cargando, error,
             <dl className="acervo-datos-detalle">{datos.map(([etiqueta, valor]) => <div key={etiqueta}>
               <dt>{etiqueta}</dt><dd>{valor || '—'}</dd>
             </div>)}</dl>
+            {motivos.length>0 && <section className="acervo-motivos-detalle" aria-label="Todos los motivos de coincidencia">
+              <h3>Motivos de esta búsqueda</h3>
+              <ul>{motivos.map((m,i)=><li key={i}><b>{m.etiqueta}</b>
+                {m.criterio && <span> · Criterio «{m.criterio}»</span>}
+                <p><TerminoResaltado texto={m.fragmento} termino={m.criterio}/></p>
+              </li>)}</ul>
+            </section>}
           </div>
           <div role="tabpanel" id="acervo-detalle-panel-titulares" aria-labelledby="acervo-detalle-tab-titulares" hidden={pestana !== 'titulares'}>
             <div className="acervo-detalle-seccion"><h3>Titulares vinculados: {detalle.total_titulares}</h3></div>

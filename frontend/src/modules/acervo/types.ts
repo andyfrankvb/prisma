@@ -13,8 +13,10 @@ export interface AcervoDelegacion {
 }
 
 export type TipoCoincidenciaAcervo = 'precisa' | 'aproximada';
+export type EntregaAcervo = 'principales' | 'ampliacion';
 
 export interface AcervoPaginacion {
+  entrega?: EntregaAcervo;
   tipo_busqueda?: TipoCoincidenciaAcervo;
   pagina: number;
   tamano_pagina: number;
@@ -37,12 +39,13 @@ export interface AcervoOrden {
 }
 
 export interface AntecedenteFiltros extends AcervoPaginacion {
+  alcance?: 'folio';
   delegacion_id: number;
-  seccion?: number;
+  seccion?: number | string;
   tomo?: string;
   volumen?: string;
   inscripcion?: number | string;
-  foja?: number;
+  foja?: number | string;
   orden_por?: CampoOrdenAntecedente;
   orden_direccion?: DireccionOrden;
 }
@@ -70,6 +73,7 @@ export interface InmuebleFiltros extends AcervoPaginacion {
 }
 
 export interface AntecedenteResultado extends Partial<DatosFoliosRpp> {
+  resumen?: InmuebleResultado;
   antecedente_id: string;
   folio_id: string;
   folio: string;
@@ -83,13 +87,15 @@ export interface AntecedenteResultado extends Partial<DatosFoliosRpp> {
   acto: string | null;
 }
 
-export type EstadoVinculoRpp = 'vinculado' | 'sin_coincidencia' | 'ambiguo' | 'parcial' | 'no_disponible';
+export type EstadoVinculoRpp = 'vinculado' | 'sin_coincidencia' | 'ambiguo' | 'parcial' | 'no_disponible' | 'pendiente';
 export interface DatosFoliosRpp {
   folios_rpp: string[];
   rpp_estado: EstadoVinculoRpp;
 }
 
 export interface InmuebleResultado extends Partial<DatosFoliosRpp> {
+  prioridad?: 0 | 1 | 2;
+  coincidencias?: { criterio?: string; campo: string; fragmento: string; completa?: boolean }[];
   folio_id: string;
   folio: string;
   folio_gisnet?: string;
@@ -118,6 +124,9 @@ export interface AcervoSugerencia<T> {
 }
 
 export interface AcervoBusqueda<T> {
+  hay_mas_principales?: boolean;
+  alcance_antecedente?: 'campos';
+  provisional?: boolean;
   tipo_busqueda?: TipoCoincidenciaAcervo;
   modo: 'demo' | 'copia_local' | 'servidor';
   delegacion: AcervoDelegacion;
@@ -130,8 +139,11 @@ export interface AcervoBusqueda<T> {
   orden?: AcervoOrden;
   mensaje: string | null;
   advertencia_rpp?: string | null;
+  advertencia_cobertura?: string | null;
   resultados: T[];
   total_aproximados: number;
+  total_sugeridos_completos?: number;
+  total_sugeridos_parciales?: number;
   limite_aproximados: number;
   aproximados: AcervoSugerencia<T>[];
 }
@@ -172,7 +184,7 @@ export type CampoAntecedente = 'seccion' | 'tomo' | 'volumen' | 'inscripcion' | 
 export type CampoInmueble = typeof CAMPOS_INMUEBLE[number];
 export type FormularioAntecedente = Record<CampoAntecedente, string>;
 export type FormularioInmueble = Record<CampoInmueble, string>;
-export type FilaAcervo = { folio_id: string; folio: string };
+export type FilaAcervo = { folio_id: string; folio: string; prioridad?: 0 | 1 | 2; coincidencias?: InmuebleResultado['coincidencias'] };
 export type TipoBusqueda = 'antecedente' | 'inmueble';
 
 export interface AcervoEstado {

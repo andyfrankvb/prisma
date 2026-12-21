@@ -1,3 +1,4 @@
+import { flujoAcervo } from './acervo.flujo';
 import { createHash } from 'node:crypto';
 import { connect } from 'node:net';
 import type { Knex } from 'knex';
@@ -7,6 +8,7 @@ import { logger } from '../../utils/logger';
 
 export interface ControlConsultaAcervo {
   readonly cancelada: boolean;
+  avance?: (datos: object) => void;
   ejecutar<T>(connection: Knex, sql: string, bindings: readonly (string | number)[]): Promise<T>;
 }
 
@@ -46,6 +48,7 @@ export function enviarCancelacionPostgres(sesion: SesionPostgres): Promise<void>
 }
 
 export class ConsultaCancelableAcervo implements ControlConsultaAcervo {
+  avance?: (datos: object) => void;
   cancelada = false;
   completada = false;
   registrada = false;
@@ -162,7 +165,7 @@ function propietario(req: Request): string {
   return 'sesion:' + createHash('sha256').update(autorizacion).digest('hex');
 }
 
-/** Se monta dentro del router ya autenticado de Acervo. Solo un POST explicito cancela SQL. */
+/** El POST y el cierre del transporte abandonan únicamente la consulta de esta petición. */
 export function crearManejadorCancelableAcervo(router: Router) {
   const registro = new RegistroCancelacionAcervo();
   router.post('/busquedas/:consultaId/cancelar', async (req, res, next) => {
@@ -175,24 +178,39 @@ export function crearManejadorCancelableAcervo(router: Router) {
   });
   return function manejarBusqueda<T>(action: (req: Request, control?: ControlConsultaAcervo) => Promise<T>): RequestHandler {
     return async (req, res, next) => {
+      const flujo = flujoAcervo(req, res);
       let control: ConsultaCancelableAcervo | undefined;
+      const abandonar = () => {
+        if (!res.writableEnded && control) void control.cancelar().catch(() =>
+          logger.warn({ modulo: 'acervo' }, 'No se pudo cancelar una búsqueda desconectada'));
+      };
       try {
         const id = req.get('x-acervo-consulta');
         if (id) control = registro.registrar(id, propietario(req));
+        if (control) {
+          control.avance = flujo.avance;
+          res.once('close', abandonar);
+        }
         if (control?.cancelada) throw new AppError('Búsqueda cancelada por el usuario.', 499);
-        const datos = await action(req, control);
+        // Primero valida la captura, luego abre el flujo sin esperar a PostgreSQL.
+        const consulta = action(req, control);
+        flujo.iniciar();
+        const datos = await consulta;
         if (control?.cancelada) throw new AppError('Búsqueda cancelada por el usuario.', 499);
-        if (!res.destroyed && !res.writableEnded) res.json(datos);
+        flujo.terminar(datos);
       } catch (error) {
         if (!res.destroyed && !res.writableEnded) {
-          if (control?.cancelada) res.status(499).json({ message: 'Búsqueda cancelada por el usuario.' });
-          else if (error instanceof AppError) next(error);
-          else {
-            logger.error({ modulo: 'acervo', codigo: (error as { code?: unknown })?.code }, 'Falló la búsqueda de Acervo');
-            next(new AppError('No se pudo realizar la búsqueda en Acervo.', 503));
-          }
+          const codigo = (error as {code?: string})?.code;
+          const fallo = control?.cancelada ? new AppError('Búsqueda cancelada por el usuario.', 499)
+            : error instanceof AppError ? error : codigo === '42501'
+              ? new AppError('Falta permiso de lectura en Acervo. Código 42501.', 503)
+              : new AppError('No se pudo realizar la búsqueda en Acervo.', 503);
+          if (fallo.statusCode >= 500) logger.error({ modulo: 'acervo', codigo }, 'Falló la búsqueda de Acervo');
+          if (!flujo.error(fallo)) next(fallo);
         }
       } finally {
+        flujo.detener();
+        res.off('close', abandonar);
         if (control) registro.finalizar(control);
       }
     };
