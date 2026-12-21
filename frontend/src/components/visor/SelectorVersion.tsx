@@ -26,7 +26,7 @@ import { theme } from '../../theme';
 import { textoDictamen } from './etiquetas';
 import type { VersionDigitalizacion, VisorImagenFoja, VisorDictamenVersion } from '../../types';
 
-/** Nombre de la campaña; el año solo si el nombre no lo trae ya ("PEMR 2023"). */
+/** Nombre de la campaña; el año solo si el nombre no lo trae ya ("Digitalización 2023"). */
 export function etiquetaVersion(img: Pick<VisorImagenFoja, 'version' | 'campania_nombre' | 'campania_anio'>): string {
   if (!img.campania_nombre) return img.version;
   const anio = img.campania_anio ? String(img.campania_anio) : '';
@@ -46,15 +46,18 @@ interface Props {
    * observación del proveedor debajo de los botones, completa.
    */
   apilado?:            boolean;
+  /**
+   * No dibujar la observación aquí: quien usa el selector la pone en otra
+   * zona (en el visor, abajo, con lo jurídico) con `ObservacionVersion`.
+   */
+  sinObservacion?:     boolean;
 }
 
 export const SelectorVersion: React.FC<Props> = ({
-  imagenesDisponibles, dictamen, versionMostrada, onCambiar, deshabilitado, apilado,
+  imagenesDisponibles, dictamen, versionMostrada, onCambiar, deshabilitado, apilado, sinObservacion,
 }) => {
   if (imagenesDisponibles.length === 0) return null;
   const unica = imagenesDisponibles.length === 1;
-  const mostrada = imagenesDisponibles.find((i) => i.version === versionMostrada);
-  const reporte = mostrada ? textoDictamen(mostrada.estatus, mostrada.observaciones) : '';
 
   return (
     <div style={{ display: 'flex', flexDirection: apilado ? 'column' : 'row', alignItems: apilado ? 'stretch' : 'center', gap: '8px', flexWrap: 'wrap', minWidth: 0 }}>
@@ -69,7 +72,7 @@ export const SelectorVersion: React.FC<Props> = ({
           const titulo = [
             activa ? 'Es la que se está viendo' : `Ver la de ${etiquetaVersion(img)}`,
             dictaminada ? 'Dictaminada por Jurídico como válida' : '',
-            nota ? `Proveedor: ${nota}` : '',
+            nota ? `Observación: ${nota}` : '',
           ].filter(Boolean).join(' · ');
           return (
             <button
@@ -97,16 +100,60 @@ export const SelectorVersion: React.FC<Props> = ({
           );
         })}
       </div>
-      {reporte && (
-        <span
-          title="Lo que reportó el proveedor de esta digitalización"
+      {!sinObservacion && <ObservacionVersion imagenesDisponibles={imagenesDisponibles} versionMostrada={versionMostrada} apilado={apilado} />}
+    </div>
+  );
+};
+
+/**
+ * Lo que se reportó de la versión que se ve, como aviso. Va como aviso
+ * (ámbar, con título y texto fuerte) y no como nota gris: dice que el archivo
+ * tiene un defecto ("fondo negro", "pág. 4 inclinada") y hay que notarlo
+ * antes de leer el documento. Sin observación, no dibuja nada.
+ */
+export const ObservacionVersion: React.FC<Pick<Props, 'imagenesDisponibles' | 'versionMostrada' | 'apilado'>> = ({
+  imagenesDisponibles, versionMostrada, apilado,
+}) => {
+  const mostrada = imagenesDisponibles.find((i) => i.version === versionMostrada);
+  const reporte = mostrada ? textoDictamen(mostrada.estatus, mostrada.observaciones) : '';
+  if (!reporte || !mostrada) return null;
+  // Nota al margen, no alerta: fondo cálido de PRISMA, sin amarillo ni triángulo.
+  return (
+    <div
+      role="note"
+      title="Observación registrada en esta digitalización"
+      style={{
+        display: 'flex', gap: '10px', alignItems: 'flex-start', minWidth: 0,
+        padding: apilado ? '10px 12px' : '4px 10px',
+        background: theme.colors.background,
+        borderRadius: theme.radius.md,
+      }}
+    >
+      <span
+        aria-hidden="true"
+        style={{
+          flexShrink: 0, width: 26, height: 26, borderRadius: '50%',
+          display: 'flex', alignItems: 'center', justifyContent: 'center',
+          background: theme.colors.surface, boxShadow: theme.shadow.sm,
+        }}
+      >
+        <Icono nombre="comentario" size={13} color={theme.colors.primary} />
+      </span>
+      <div style={{ minWidth: 0, lineHeight: 1.45, flex: 1 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', marginBottom: 2 }}>
+          <span style={{ fontSize: '0.66rem', fontWeight: theme.font.bold, textTransform: 'uppercase', letterSpacing: '0.06em', color: theme.colors.primary }}>
+            Observación
+          </span>
+          {/* Sin el nombre de la versión: ya se ve en el selector de arriba. */}
+        </div>
+        <div
           style={apilado
-            ? { fontSize: '0.72rem', color: theme.colors.textSecondary, lineHeight: 1.4 }
-            : { fontSize: '0.72rem', color: theme.colors.textSecondary, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}
+            ? { fontSize: '0.8rem', fontWeight: theme.font.medium, color: theme.colors.textPrimary }
+            : { fontSize: '0.75rem', fontWeight: theme.font.medium, color: theme.colors.textPrimary, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
         >
-          <Icono nombre="informacion" size={12} inline /> {reporte}
-        </span>
-      )}
+          {reporte}
+        </div>
+      </div>
     </div>
   );
 };

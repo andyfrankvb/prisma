@@ -69,7 +69,7 @@ export const BuscadorLibros: React.FC<Props> = ({
           </div>
           <div style={{ flex: 1 }}>
             <label style={s.etiqueta}>Tomo</label>
-            <input style={s.input} value={tomoQuery} onChange={(e) => onTomoQueryChange(e.target.value)}
+            <input style={s.input} value={tomoQuery} onChange={(e) => onTomoQueryChange(e.target.value.toUpperCase())}
                    placeholder="Ej. CXLIV" onKeyDown={(e) => { if (e.key === 'Enter') onBuscar(); }} />
           </div>
         </div>

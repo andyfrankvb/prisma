@@ -18,7 +18,8 @@
  *     (Bajar/Subir) y el paso de página en página.
  *   - `VisorPdfViewer`: solo la hoja.
  *   - `BarraHerramientasPdf`: los botones, agrupados y en orden de uso:
- *     tamaño y giro, ajuste, Bajar/Subir y descargar, y páginas.
+ *     tamaño y giro, ajuste, Bajar/Subir y descargar.
+ *   - `BarraPaginasPdf`: página anterior / siguiente.
  *
  * Sin imprimir, a propósito: los documentos del acervo no se imprimen desde el
  * Visor (ver el bloqueo de impresión del navegador en VisorModal).
@@ -60,6 +61,10 @@ export interface HerramientasPdf {
   totalPaginas:    number;
   paginaAnterior:  () => void;
   paginaSiguiente: () => void;
+  /** Giro actual en grados (0, 90, 180 o 270). */
+  rotacion:        number;
+  /** Deja la hoja como abrió: sin giro y al ancho. */
+  restaurarPosicion: () => void;
 }
 
 /**
@@ -83,6 +88,8 @@ export function useHerramientasPdf(pdfUrl: string | null, nombreArchivo: string)
   const paginaRef = useRef(0);
   const [pagina, setPagina] = useState(1);
   const [totalPaginas, setTotalPaginas] = useState(0);
+  const rotacionRef = useRef(0);
+  const [rotacion, setRotacion] = useState(0);
   const paginas = useMemo<Plugin>(() => ({
     install: (f) => { funcionesRef.current = f; },
     onDocumentLoad: ({ doc }) => { setTotalPaginas(doc.numPages); },
@@ -91,6 +98,11 @@ export function useHerramientasPdf(pdfUrl: string | null, nombreArchivo: string)
         paginaRef.current = estado.pageIndex;
         // Llega mientras el visor actualiza su estado: se avisa después.
         queueMicrotask(() => setPagina(estado.pageIndex + 1));
+      }
+      const giro = ((estado.rotation % 360) + 360) % 360;
+      if (giro !== rotacionRef.current) {
+        rotacionRef.current = giro;
+        queueMicrotask(() => setRotacion(giro));
       }
       return estado;
     },
@@ -113,6 +125,7 @@ export function useHerramientasPdf(pdfUrl: string | null, nombreArchivo: string)
   // Cada documento abre al ancho, arriba y en su página 1.
   useEffect(() => {
     paginaRef.current = 0; setPagina(1); setTotalPaginas(0);
+    rotacionRef.current = 0; setRotacion(0);
     setNecesitaAncho(false); setEnElPie(false);
   }, [pdfUrl]);
 
@@ -166,8 +179,28 @@ export function useHerramientasPdf(pdfUrl: string | null, nombreArchivo: string)
       ? { texto: 'Subir', icono: 'flechaArriba' as const, titulo: 'Subir al encabezado de esta página' }
       : { texto: 'Bajar', icono: 'flechaAbajo' as const, titulo: 'Bajar al pie de esta página' };
 
+  /**
+   * Quita el giro (un cuarto de vuelta por paso, esperando a que el visor
+   * aplique cada uno) y vuelve al ancho, como abrió el documento.
+   */
+  const restaurarPosicion = (): void => {
+    const f = funcionesRef.current;
+    const paso = (): void => {
+      const giro = rotacionRef.current;
+      if (!f || giro === 0) {
+        zoom.zoomTo(SpecialZoomLevel.PageWidth); setNecesitaAncho(false);
+        return;
+      }
+      f.rotate(giro === 90 ? RotateDirection.Backward : RotateDirection.Forward);
+      rotacionRef.current = giro === 90 ? 0 : (giro + 90) % 360;
+      requestAnimationFrame(paso);
+    };
+    paso();
+  };
+
   return {
     plugins: [zoom, rotar, archivo, paginas],
+    rotacion, restaurarPosicion,
     zoom, rotar, archivo, contenedorRef,
     ajustarAncho:          () => { zoom.zoomTo(SpecialZoomLevel.PageWidth); setNecesitaAncho(false); },
     // Página completa o 100% sacan a la hoja del ancho: Bajar vuelve a empezar por ajustarla.
@@ -225,9 +258,9 @@ interface PropsBarra {
  * Herramientas de la hoja para el panel lateral: tres renglones, cada uno con
  * lo que va junto.
  *   1. Tamaño (− 100% +) y giro (↺ ↻).
- *   2. Ajuste: Ancho · Página · 100%.
+ *   2. Ajuste: Ancho · Ajustar (hoja completa) · 100%.
  *   3. Bajar/Subir en la misma página (lo más usado, en guinda) y descargar.
- *   4. Página anterior · "Pág. N de total" · página siguiente.
+ * El cambio de página va aparte, en `BarraPaginasPdf`.
  */
 export const BarraHerramientasPdf: React.FC<PropsBarra> = ({ herramientas, puedeDescargar, deshabilitado }) => {
   const { ZoomIn, ZoomOut, CurrentScale } = herramientas.zoom;
@@ -252,12 +285,15 @@ export const BarraHerramientasPdf: React.FC<PropsBarra> = ({ herramientas, puede
           <Rotate direction={RotateDirection.Forward}>{(p) => (
             <Boton titulo="Girar a la derecha" onClick={p.onClick}><Icono nombre="girarDer" size={16} /></Boton>
           )}</Rotate>
+          <Boton titulo="Restaurar la posición original (sin giro y al ancho)" onClick={herramientas.restaurarPosicion}>
+            <Icono nombre="historial" size={16} />
+          </Boton>
         </div>
       </div>
 
       <div style={grupo}>
         <Boton titulo="Ajustar al ancho" onClick={herramientas.ajustarAncho} texto="Ancho" llenar />
-        <Boton titulo="Ver la página completa" onClick={herramientas.ajustarPaginaCompleta} texto="Página" llenar />
+        <Boton titulo="Ver la página completa" onClick={herramientas.ajustarPaginaCompleta} texto="Ajustar" llenar />
         <Boton titulo="Tamaño real" onClick={herramientas.tamanoReal} texto="100%" llenar />
       </div>
 
@@ -280,20 +316,30 @@ export const BarraHerramientasPdf: React.FC<PropsBarra> = ({ herramientas, puede
         )}
       </div>
 
-      <div role="group" aria-label="Páginas" style={grupo}>
-        <Boton titulo="Página anterior" onClick={herramientas.paginaAnterior} texto="‹ Anterior" llenar
-          deshabilitado={herramientas.pagina <= 1} />
-        <span style={{ flex: 1, textAlign: 'center', fontSize: '0.78rem', fontWeight: 700, color: theme.colors.textPrimary, whiteSpace: 'nowrap' }}>
-          {herramientas.totalPaginas ? `Pág. ${herramientas.pagina} de ${herramientas.totalPaginas}` : 'Pág. —'}
-        </span>
-        <Boton titulo="Página siguiente" onClick={herramientas.paginaSiguiente} texto="Siguiente ›" llenar
-          deshabilitado={!herramientas.totalPaginas || herramientas.pagina >= herramientas.totalPaginas} />
-      </div>
     </div>
   );
 };
 
+/**
+ * Cambio de página dentro del documento: anterior · "Pág. N de total" ·
+ * siguiente. Va aparte de las herramientas para ponerlo junto a la
+ * navegación entre inscripciones.
+ */
+export const BarraPaginasPdf: React.FC<Omit<PropsBarra, 'puedeDescargar'>> = ({ herramientas, deshabilitado }) => (
+  <div role="group" aria-label="Páginas"
+    style={{ ...grupo, opacity: deshabilitado ? 0.5 : 1, pointerEvents: deshabilitado ? 'none' : 'auto' }}>
+    <Boton titulo="Página anterior" onClick={herramientas.paginaAnterior} texto="‹ Anterior" llenar
+      deshabilitado={herramientas.pagina <= 1} />
+    <span style={{ flex: 1, textAlign: 'center', fontSize: '0.78rem', fontWeight: 700, color: theme.colors.textPrimary, whiteSpace: 'nowrap' }}>
+      {herramientas.totalPaginas ? `Pág. ${herramientas.pagina} de ${herramientas.totalPaginas}` : 'Pág. —'}
+    </span>
+    <Boton titulo="Página siguiente" onClick={herramientas.paginaSiguiente} texto="Siguiente ›" llenar
+      deshabilitado={!herramientas.totalPaginas || herramientas.pagina >= herramientas.totalPaginas} />
+  </div>
+);
+
 /** Botones que van juntos: un solo borde alrededor, sin bordes entre ellos. */
+
 const grupo: React.CSSProperties = {
   display: 'flex', alignItems: 'center', gap: 2, padding: 2,
   border: `1px solid ${theme.colors.border}`, borderRadius: theme.radius.sm, background: theme.colors.surface,

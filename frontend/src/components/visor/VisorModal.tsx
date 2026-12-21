@@ -32,12 +32,13 @@ import { Icono } from '../Icono';
 import { theme } from '../../theme';
 import { getDictamen, getDocumentoFoja, getFoja } from '../../services/visorApi';
 import type { DocumentoFoja } from '../../services/visorApi';
-import { SelectorVersion, etiquetaVersion } from './SelectorVersion';
+import { SelectorVersion, ObservacionVersion, etiquetaVersion } from './SelectorVersion';
 import { PanelCuraduria } from './PanelCuraduria';
 import { PanelTranscripcion } from './PanelTranscripcion';
-import { VisorPdfViewer, BarraHerramientasPdf, useHerramientasPdf } from './VisorPdfViewer';
+import { VisorPdfViewer, BarraHerramientasPdf, BarraPaginasPdf, useHerramientasPdf } from './VisorPdfViewer';
 import * as s from './estilosSid';
-import type { VersionDigitalizacion, VisorDictamenVersion, VisorFojaDetalle, VisorMisPermisos } from '../../types';
+import type { VersionDigitalizacion, VisorDictamenVersion, VisorFojaDetalle, VisorImagenFoja, VisorMisPermisos } from '../../types';
+import { textoDictamen } from './etiquetas';
 
 export interface VisorModalItem {
   // Una foja puede aparecer en varias versiones, así que la clave es
@@ -300,8 +301,30 @@ export const VisorModal: React.FC<Props> = ({ abierto, onCerrar, items, indiceAc
           </div>
 
           <div style={{ padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 14, borderBottom: `1px solid ${theme.colors.border}` }}>
-            {/* Navegación entre documentos */}
+            {/* Versiones de digitalización: cambiar sin cerrar el visor */}
+            {fojaDetalle && fojaDetalle.imagenes.length > 0 && (
+              <Seccion titulo="Versión de digitalización">
+                <SelectorVersion
+                  imagenesDisponibles={fojaDetalle.imagenes}
+                  dictamen={dictamen}
+                  versionMostrada={versionMostrada}
+                  onCambiar={elegirVersion}
+                  deshabilitado={cargando}
+                  apilado
+                  sinObservacion
+                />
+                {aviso && (
+                  <span style={{ fontSize: '0.72rem', fontWeight: theme.font.bold, color: theme.colors.gold }}>
+                    Este documento no tiene {nombrePreferida ?? 'la versión elegida'}; se muestra otra.
+                  </span>
+                )}
+              </Seccion>
+            )}
+
+            {/* Herramientas de la hoja */}
+            {/* Navegación entre documentos: inscripciones, o fojas de un libro */}
             {variosDocumentos && (
+              <Seccion titulo={item.dictaminable ? 'Inscripción' : 'Foja'}>
               <div style={{ ...grupoHeader, width: '100%', boxSizing: 'border-box' }} role="group" aria-label="Navegación entre documentos">
                 <BotonHeader titulo="Documento anterior (←)" sinBorde disabled={indiceActual === 0} onClick={() => onCambiarIndice(indiceActual - 1)} texto="Anterior">
                   <Icono nombre="flechaIzq" size={14} />
@@ -313,29 +336,16 @@ export const VisorModal: React.FC<Props> = ({ abierto, onCerrar, items, indiceAc
                   <Icono nombre="flechaDer" size={14} />
                 </BotonHeader>
               </div>
-            )}
-
-            {/* Versiones de digitalización: cambiar sin cerrar el visor */}
-            {fojaDetalle && fojaDetalle.imagenes.length > 0 && (
-              <Seccion titulo="Versión de digitalización">
-                <SelectorVersion
-                  imagenesDisponibles={fojaDetalle.imagenes}
-                  dictamen={dictamen}
-                  versionMostrada={versionMostrada}
-                  onCambiar={elegirVersion}
-                  deshabilitado={cargando}
-                  apilado
-                />
-                {aviso && (
-                  <span style={{ fontSize: '0.72rem', fontWeight: theme.font.bold, color: theme.colors.gold }}>
-                    Este documento no tiene {nombrePreferida ?? 'la versión elegida'}; se muestra otra.
-                  </span>
-                )}
               </Seccion>
             )}
 
-            {/* Herramientas de la hoja */}
-            <Seccion titulo="Vista">
+            {/* Cambio de página dentro del documento, junto a la navegación */}
+            <Seccion titulo="Página">
+              <BarraPaginasPdf herramientas={herramientas} deshabilitado={!pdfUrl || cargando} />
+            </Seccion>
+
+            {/* Posición de la hoja: acercar, girar, ajustar y bajar */}
+            <Seccion titulo="Posición">
               <BarraHerramientasPdf
                 herramientas={herramientas}
                 puedeDescargar={permisos.puede_descargar}
@@ -344,7 +354,15 @@ export const VisorModal: React.FC<Props> = ({ abierto, onCerrar, items, indiceAc
             </Seccion>
           </div>
 
-          {/* Pestañas: lista de documentos, dictamen, transcripción */}
+          {/*
+            Abajo, aparte de los controles: la observación de la versión que se
+            ve y las pestañas (documentos, dictamen, transcripción).
+          */}
+          {fojaDetalle && tieneObservacion(fojaDetalle.imagenes, versionMostrada) && (
+            <div style={{ padding: '12px 14px', background: theme.colors.surface, borderBottom: `1px solid ${theme.colors.border}` }}>
+              <ObservacionVersion imagenesDisponibles={fojaDetalle.imagenes} versionMostrada={versionMostrada} apilado />
+            </div>
+          )}
           {pestanias.length > 0 && (
             <>
               <div role="tablist" style={{ display: 'flex', borderBottom: `1px solid ${theme.colors.border}`, background: theme.colors.surface }}>
@@ -427,6 +445,12 @@ export const VisorModal: React.FC<Props> = ({ abierto, onCerrar, items, indiceAc
     </div>
   );
 };
+
+/** ¿La versión que se ve trae observación? Sin ella no se dibuja su franja. */
+function tieneObservacion(imagenes: VisorImagenFoja[], version: VersionDigitalizacion | null): boolean {
+  const img = imagenes.find((i) => i.version === version);
+  return Boolean(img && textoDictamen(img.estatus, img.observaciones));
+}
 
 /** Bloque del panel con su título en versalitas. */
 const Seccion: React.FC<{ titulo: string; children: React.ReactNode }> = ({ titulo, children }) => (

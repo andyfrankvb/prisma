@@ -279,12 +279,16 @@ export const VisorDocumentos: React.FC = () => {
             onVerRango={verRangoLibro} onDescargarRango={descargarRangoLibro} descargando={descargandoRango}
             puedeDescargar={permisos.puede_descargar}
           />
-          {permisos.filtrar_digitalizacion && <FiltroCampanias
-            campanias={campanias}
-            seleccionadas={campaniasSel}
-            onCambiar={setCampaniasSel}
-          />}
-          <TablaLibros libros={libros} seleccionado={libroSeleccionado} cargando={cargandoLibros} onSeleccionar={seleccionarLibro} />
+          {/* Filtro y resultados en la misma columna: como hijos sueltos del
+              grid, la tabla caía en la columna angosta del buscador. */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', minWidth: 0 }}>
+            {permisos.filtrar_digitalizacion && <FiltroCampanias
+              campanias={campanias}
+              seleccionadas={campaniasSel}
+              onCambiar={setCampaniasSel}
+            />}
+            <TablaLibros libros={libros} seleccionado={libroSeleccionado} cargando={cargandoLibros} onSeleccionar={seleccionarLibro} />
+          </div>
         </div>
       )}
 
@@ -322,15 +326,19 @@ export const VisorDocumentos: React.FC = () => {
             onVer={() => inscripcionSeleccionada && abrirDesdeInscripcion(inscripcionSeleccionada)}
             onLimpiar={() => setInscripcionSeleccionada(null)}
           />
-          {permisos.filtrar_digitalizacion && <FiltroCampanias
-            campanias={campanias}
-            seleccionadas={campaniasSel}
-            onCambiar={setCampaniasSel}
-          />}
-          <TablaInscripciones
-            inscripciones={inscripciones} seleccionada={inscripcionSeleccionada} cargando={cargandoInscripciones}
-            onSeleccionar={setInscripcionSeleccionada} onAbrir={abrirDesdeInscripcion}
-          />
+          {/* Filtro y resultados en la misma columna: como hijos sueltos del
+              grid, la tabla caía en la columna angosta del buscador. */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', minWidth: 0 }}>
+            {permisos.filtrar_digitalizacion && <FiltroCampanias
+              campanias={campanias}
+              seleccionadas={campaniasSel}
+              onCambiar={setCampaniasSel}
+            />}
+            <TablaInscripciones
+              inscripciones={inscripciones} seleccionada={inscripcionSeleccionada} cargando={cargandoInscripciones}
+              onSeleccionar={setInscripcionSeleccionada} onAbrir={abrirDesdeInscripcion}
+            />
+          </div>
         </div>
       )}
 

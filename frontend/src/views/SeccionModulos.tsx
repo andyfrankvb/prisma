@@ -54,7 +54,7 @@ const PERMISOS_VISOR: { permiso: PermisoVisor; titulo: string; descripcion: stri
   {
     permiso:     'ver_observaciones',
     titulo:      'Ver detalles',
-    descripcion: 'La transcripción, el dictamen y las observaciones del proveedor, incluido dónde el archivo '
+    descripcion: 'La transcripción, el dictamen y las observaciones de cada digitalización, incluido dónde el archivo '
                + 'digital no refleja el libro físico. Confidencial: concédelo solo a quien lo necesite.',
     requiereVer: false,
   },
@@ -74,7 +74,7 @@ const PERMISOS_VISOR: { permiso: PermisoVisor; titulo: string; descripcion: stri
   {
     permiso:     'filtrar_digitalizacion',
     titulo:      'Filtrar por digitalización',
-    descripcion: 'Usar la barra "Digitalizaciones" (Proyecto 2009, PEMR 2023…) para acotar las '
+    descripcion: 'Usar la barra "Digitalizaciones" (Digitalización 2009, Digitalización 2023…) para acotar las '
                + 'búsquedas. Sin él, las búsquedas incluyen todas.',
     requiereVer: false,
   },

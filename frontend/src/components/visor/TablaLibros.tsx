@@ -89,7 +89,7 @@ export const TablaLibros: React.FC<Props> = ({ libros, seleccionado, cargando, o
                     <div key={`${n.clave}-sin-archivo`} style={{ marginBottom: '4px' }}>
                       <span
                         style={s.badge(`${theme.colors.alert.yellow}22`, theme.colors.alert.yellow)}
-                        title="El proveedor no entregó páginas de este tomo"
+                        title="Esta digitalización no tiene páginas de este tomo"
                       >
                         <Icono nombre="alerta" inline size={10} color={theme.colors.alert.yellow} />
                         {n.nombre} · sin archivo
