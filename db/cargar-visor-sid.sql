@@ -69,7 +69,7 @@ CREATE TEMP TABLE sid_carga_visor (
 CREATE TEMP TABLE sid_carga_norm ON COMMIT DROP AS
 SELECT
   s.id_documento,
-  regexp_replace(btrim(s.oficina), '\s+tiff$', '', 'i')      AS delegacion,
+  visor_nombre_delegacion(regexp_replace(btrim(s.oficina), '\s+tiff$', '', 'i')) AS delegacion,
   (regexp_match(s.seccion, '(\d+)'))[1]::int                 AS seccion_num,
   btrim(s.tomo)                                              AS numero_romano,
   CASE

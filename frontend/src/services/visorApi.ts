@@ -9,7 +9,8 @@
  */
 import type {
   VisorDelegacion, VisorSeccion, VisorTomo, VisorFoja, VisorFojaDetalle,
-  VersionDigitalizacion, VisorDictamenVersion, VisorTranscripcion, VisorInscripcion,
+  VersionDigitalizacion, VisorDictamenVersion, VisorDictamenHistorial, VisorMisPermisos,
+  VisorTranscripcion, VisorInscripcion,
   VisorLibroResumen, VisorInscripcionConTomo, VisorCampania,
   VisorResultadoTexto,
 } from '../types';
@@ -145,6 +146,27 @@ export async function getImagenFojaBlob(fojaId: number, version?: VersionDigital
   return handleBlobResponse(res);
 }
 
+/** El documento de una foja y la campaña de la que salió. */
+export interface DocumentoFoja {
+  blob: Blob;
+  /** Clave de la campaña que entregó el servidor (`V_PEM2023`, …), o null si no la informó. */
+  versionServida: VersionDigitalizacion | null;
+}
+
+/**
+ * Como `getImagenFojaBlob`, pero dice qué versión se entregó —sin pedir una,
+ * el servidor elige el dictamen jurídico o la más reciente— y distingue "esa
+ * foja no tiene esa versión" (null) de un error real (excepción). El visor lo
+ * usa para conservar la campaña elegida al pasar de un documento a otro.
+ */
+export async function getDocumentoFoja(fojaId: number, version?: VersionDigitalizacion): Promise<DocumentoFoja | null> {
+  const qs = version ? `?${new URLSearchParams({ version })}` : '';
+  const res = await fetch(`${BASE}/fojas/${fojaId}/imagen${qs}`, { headers: authHeaders() });
+  if (version && res.status === 404) return null;
+  const blob = await handleBlobResponse(res);
+  return { blob, versionServida: res.headers.get('X-Visor-Version-Servida') };
+}
+
 export async function mergeRangoPdf(tomoId: number, desde: number, hasta: number): Promise<Blob> {
   const res = await fetch(`${BASE}/tomos/${tomoId}/merge-rango`, {
     method:  'POST',
@@ -204,6 +226,20 @@ export async function guardarDictamen(
     body:    JSON.stringify(payload),
   });
   const body = await handleResponse<{ data: VisorDictamenVersion }>(res);
+  return body.data;
+}
+
+/** Todos los dictámenes emitidos para la foja, el más reciente primero. */
+export async function getHistorialDictamen(fojaId: number): Promise<VisorDictamenHistorial[]> {
+  const res = await fetch(`${BASE}/fojas/${fojaId}/dictamen/historial`, { headers: authHeaders() });
+  const body = await handleResponse<{ data: VisorDictamenHistorial[] }>(res);
+  return body.data;
+}
+
+/** Qué puede hacer la persona en el Visor además de consultar. */
+export async function getMisPermisosVisor(): Promise<VisorMisPermisos> {
+  const res = await fetch(`${BASE}/mis-permisos`, { headers: authHeaders() });
+  const body = await handleResponse<{ data: VisorMisPermisos }>(res);
   return body.data;
 }
 

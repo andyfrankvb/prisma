@@ -26,6 +26,8 @@ export interface FiltrosBusquedaTexto {
   /** Lo que se busca. Admite comillas para frase exacta y `-palabra` para excluir. */
   texto:         string;
   delegacionId?: number;
+  /** Oficinas que la persona puede revisar (sin `delegacionId`); ausente = todas. */
+  delegaciones?: number[];
   seccionId?:    number;
   /** Claves de campaña a las que acotar; vacío = todas. */
   campanias?:    string[];
@@ -88,6 +90,7 @@ export async function buscarEnTranscripciones(
     .limit(filtros.limit);
 
   if (filtros.delegacionId) query = query.andWhere('tm.delegacion_id', filtros.delegacionId);
+  if (filtros.delegaciones) query = query.whereIn('tm.delegacion_id', filtros.delegaciones);
   if (filtros.seccionId)    query = query.andWhere('tm.seccion_id', filtros.seccionId);
   if (filtros.campanias?.length) query = query.whereIn('t.version', filtros.campanias);
 

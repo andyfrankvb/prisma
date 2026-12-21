@@ -90,9 +90,36 @@ export interface VisorDictamenVersion {
   id:                     number;
   foja_id:                number;
   version_seleccionada:   VersionDigitalizacion;
+  /** La observación de quien dictaminó: por qué esta versión es la válida. */
   justificacion_juridica: string;
   usuario_id:             number;
+  /** Nombre de quien dictaminó, como estaba al momento de hacerlo. */
+  usuario_nombre:         string | null;
+  /** Fecha y hora del dictamen. */
   fecha_dictamen:         string;
+}
+
+/** Un dictamen emitido, tal como quedó en el historial (nunca se modifica). */
+export interface VisorDictamenHistorial {
+  id:                     number;
+  foja_id:                number;
+  version_seleccionada:   VersionDigitalizacion;
+  justificacion_juridica: string;
+  usuario_id:             number;
+  usuario_nombre:         string;
+  fecha_dictamen:         string;
+}
+
+/** Lo que la persona puede hacer en el Visor, además de consultar. */
+export interface VisorMisPermisos {
+  /** "Ver detalles": transcripción, dictamen y observaciones del proveedor. */
+  ver_observaciones:     boolean;
+  generar_transcripcion: boolean;
+  generar_dictamen:      boolean;
+  /** Usar la barra "Digitalizaciones" para acotar las búsquedas. */
+  filtrar_digitalizacion: boolean;
+  /** Descargar documentos y rangos de Libros (de lo que puede revisar). */
+  puede_descargar: boolean;
 }
 
 export interface VisorTranscripcion {

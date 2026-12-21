@@ -28,11 +28,13 @@ import type { VisorModalItem } from '../components/visor/VisorModal';
 import {
   getDelegaciones, getSecciones, getLibros, getFojasDeTomo, getCampanias, buscarEnTranscripciones,
   buscarInscripciones, mergeRangoPdf,
+  getMisPermisosVisor,
 } from '../services/visorApi';
 import type {
   VisorDelegacion, VisorSeccion, VisorLibroResumen, VisorFoja, VisorInscripcionConTomo,
   VisorResultadoTexto,
   VisorCampania,
+  VisorMisPermisos,
 } from '../types';
 import { etiquetaInscripcion } from '../components/visor/etiquetas';
 import { FiltroCampanias } from '../components/visor/FiltroCampanias';
@@ -49,7 +51,19 @@ export const VisorDocumentos: React.FC = () => {
   /** Claves de campaña a las que se acota la búsqueda; vacío = todas. */
   const [campaniasSel, setCampaniasSel] = useState<string[]>([]);
 
+  /**
+   * Lo que la persona puede hacer además de consultar. Sin "Ver detalles" no hay
+   * búsqueda por contenido (muestra fragmentos de la transcripción) ni cajón
+   * de Detalles en el visor. Sin "Filtrar por digitalización" no hay barra de
+   * Digitalizaciones: las búsquedas incluyen todas. Mientras llega, todo en falso.
+   */
+  const [permisos, setPermisos] = useState<VisorMisPermisos>({
+    ver_observaciones: false, generar_transcripcion: false, generar_dictamen: false, filtrar_digitalizacion: false,
+    puede_descargar: false,
+  });
+
   useEffect(() => {
+    getMisPermisosVisor().then(setPermisos).catch(() => {});
     getDelegaciones().then(setDelegaciones).catch(() => {});
     getSecciones().then(setSecciones).catch(() => {});
     getCampanias().then(setCampanias).catch(() => {});
@@ -204,6 +218,7 @@ export const VisorDocumentos: React.FC = () => {
     const items: VisorModalItem[] = resultadosTexto.map((x) => ({
       key: `${x.foja_id}-${x.version}`,
       fojaId: x.foja_id,
+      version: x.version,
       titulo: x.asignacion ?? `Tomo ${x.numero_romano} · foja ${x.numero_foja}`,
       detalle: `${x.delegacion} · ${etiquetaSeccion(x.seccion_numero, x.seccion_nombre)} · ${x.campania_nombre ?? x.version}`,
     }));
@@ -221,6 +236,7 @@ export const VisorDocumentos: React.FC = () => {
       key: i.id, fojaId: i.foja_id as number,
       titulo: `Tomo ${i.numero_romano} · Inscripción ${etiquetaInscripcion(i)}`,
       detalle: i.asignacion,
+      dictaminable: true,
     }));
     const indice = conFoja.findIndex((i) => i.id === insc.id);
     if (indice < 0) return;
@@ -240,9 +256,11 @@ export const VisorDocumentos: React.FC = () => {
         <button style={s.tab(tab === 'libros')} onClick={() => setTab('libros')}>
           <Icono nombre="documento" size={14} color={tab === 'libros' ? '#fff' : theme.colors.textSecondary} />Libros
         </button>
-        <button style={s.tab(tab === 'contenido')} onClick={() => setTab('contenido')}>
-          <Icono nombre="buscar" size={14} color={tab === 'contenido' ? '#fff' : theme.colors.textSecondary} />Contenido
-        </button>
+        {permisos.ver_observaciones && (
+          <button style={s.tab(tab === 'contenido')} onClick={() => setTab('contenido')}>
+            <Icono nombre="buscar" size={14} color={tab === 'contenido' ? '#fff' : theme.colors.textSecondary} />Contenido
+          </button>
+        )}
         <button style={s.tab(tab === 'inscripciones')} onClick={() => setTab('inscripciones')}>
           <Icono nombre="etiqueta" size={14} color={tab === 'inscripciones' ? '#fff' : theme.colors.textSecondary} />Inscripciones
         </button>
@@ -259,23 +277,24 @@ export const VisorDocumentos: React.FC = () => {
             indiceActual={-1} onAbrirFoja={abrirDesdeLibro}
             rangoDesde={rangoDesde} rangoHasta={rangoHasta} onRangoDesdeChange={setRangoDesde} onRangoHastaChange={setRangoHasta}
             onVerRango={verRangoLibro} onDescargarRango={descargarRangoLibro} descargando={descargandoRango}
+            puedeDescargar={permisos.puede_descargar}
           />
-          <FiltroCampanias
+          {permisos.filtrar_digitalizacion && <FiltroCampanias
             campanias={campanias}
             seleccionadas={campaniasSel}
             onCambiar={setCampaniasSel}
-          />
+          />}
           <TablaLibros libros={libros} seleccionado={libroSeleccionado} cargando={cargandoLibros} onSeleccionar={seleccionarLibro} />
         </div>
       )}
 
-      {tab === 'contenido' && (
+      {tab === 'contenido' && permisos.ver_observaciones && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-          <FiltroCampanias
+          {permisos.filtrar_digitalizacion && <FiltroCampanias
             campanias={campanias}
             seleccionadas={campaniasSel}
             onCambiar={setCampaniasSel}
-          />
+          />}
           <BuscadorTexto
             texto={textoBusqueda}
             onTextoChange={setTextoBusqueda}
@@ -303,11 +322,11 @@ export const VisorDocumentos: React.FC = () => {
             onVer={() => inscripcionSeleccionada && abrirDesdeInscripcion(inscripcionSeleccionada)}
             onLimpiar={() => setInscripcionSeleccionada(null)}
           />
-          <FiltroCampanias
+          {permisos.filtrar_digitalizacion && <FiltroCampanias
             campanias={campanias}
             seleccionadas={campaniasSel}
             onCambiar={setCampaniasSel}
-          />
+          />}
           <TablaInscripciones
             inscripciones={inscripciones} seleccionada={inscripcionSeleccionada} cargando={cargandoInscripciones}
             onSeleccionar={setInscripcionSeleccionada} onAbrir={abrirDesdeInscripcion}
@@ -322,6 +341,7 @@ export const VisorDocumentos: React.FC = () => {
         indiceActual={modalIndice}
         onCambiarIndice={setModalIndice}
         cacheKey={modalCacheKey}
+        permisos={permisos}
       />
     </div>
   );

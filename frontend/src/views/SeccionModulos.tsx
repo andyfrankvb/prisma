@@ -11,6 +11,8 @@ import type { RolUsuario, ModuloConEstado } from '../types';
 import type { UsuarioAdmin } from '../api';
 import { adminListarUsuarios } from '../api';
 import { useIsMobile } from '../hooks/useIsMobile';
+import { AlcanceVisorAdmin } from '../components/visor/AlcanceVisorAdmin';
+import type { AlcanceVisor } from '../components/visor/AlcanceVisorAdmin';
 
 const BASE = import.meta.env.VITE_API_URL ?? '/api/v1';
 
@@ -34,6 +36,72 @@ async function apiFetch<T>(path: string, options?: RequestInit): Promise<T> {
 // ── ROL labels / colors ───────────────────────────────────────
 
 /** Roles que aparecen en el filtro, en el orden en que se usan. */
+/**
+ * Permisos por persona que se conceden junto con el Visor de Documentos.
+ * Escalonados: los de generar dependen de "Ver detalles".
+ */
+type PermisoVisor = 'ver_observaciones' | 'generar_transcripcion' | 'generar_dictamen' | 'filtrar_digitalizacion' | 'puede_descargar';
+
+const RUTA_PERMISO_VISOR: Record<PermisoVisor, string> = {
+  ver_observaciones:     'observaciones',
+  generar_transcripcion: 'transcripcion',
+  generar_dictamen:      'dictamen',
+  filtrar_digitalizacion: 'digitalizaciones',
+  puede_descargar:        'descarga',
+};
+
+const PERMISOS_VISOR: { permiso: PermisoVisor; titulo: string; descripcion: string; requiereVer: boolean }[] = [
+  {
+    permiso:     'ver_observaciones',
+    titulo:      'Ver detalles',
+    descripcion: 'La transcripción, el dictamen y las observaciones del proveedor, incluido dónde el archivo '
+               + 'digital no refleja el libro físico. Confidencial: concédelo solo a quien lo necesite.',
+    requiereVer: false,
+  },
+  {
+    permiso:     'generar_transcripcion',
+    titulo:      'Generar transcripciones',
+    descripcion: 'Generar el texto de un documento y corregirlo. Incluye Ver detalles.',
+    requiereVer: true,
+  },
+  {
+    permiso:     'generar_dictamen',
+    titulo:      'Hacer dictámenes en Inscripciones',
+    descripcion: 'Decidir qué versión de digitalización es la válida, con su observación. Queda registrado '
+               + 'quién lo hizo y cuándo. Incluye Ver detalles.',
+    requiereVer: true,
+  },
+  {
+    permiso:     'filtrar_digitalizacion',
+    titulo:      'Filtrar por digitalización',
+    descripcion: 'Usar la barra "Digitalizaciones" (Proyecto 2009, PEMR 2023…) para acotar las '
+               + 'búsquedas. Sin él, las búsquedas incluyen todas.',
+    requiereVer: false,
+  },
+  {
+    permiso:     'puede_descargar',
+    titulo:      'Descargar documentos',
+    descripcion: 'El botón Descargar del visor y Descargar rango en Libros, solo de las oficinas y '
+               + 'digitalizaciones que puede revisar.',
+    requiereVer: false,
+  },
+];
+
+/**
+ * Cómo quedan los permisos al cambiar uno: generar exige ver, así que encender
+ * uno de generar enciende ver, y apagar ver apaga los de generar. Es la misma
+ * regla que aplica el servidor.
+ */
+function aplicarPermisoVisor(m: ModuloConEstado, permiso: PermisoVisor, permitir: boolean): ModuloConEstado {
+  const siguiente: ModuloConEstado = { ...m, [permiso]: permitir };
+  if (permiso === 'ver_observaciones' && !permitir) {
+    siguiente.generar_transcripcion = false;
+    siguiente.generar_dictamen      = false;
+  }
+  if ((permiso === 'generar_transcripcion' || permiso === 'generar_dictamen') && permitir) siguiente.ver_observaciones = true;
+  return siguiente;
+}
+
 const ROLES_FILTRO: RolUsuario[] = [
   'OFICIAL', 'ENCARGADO', 'JURIDICO', 'SECRETARIA', 'DIRECTOR', 'OPERATIVO', 'PARTICULAR', 'SUPERADMIN',
 ];
@@ -145,29 +213,26 @@ export const SeccionModulos: React.FC = () => {
   };
 
   /**
-   * Concede o retira el permiso de ver las observaciones del proveedor.
-   *
-   * Es un permiso aparte del módulo porque la información es confidencial: dice
-   * dónde el acervo digital no refleja el libro físico. Tener el Visor no
-   * implica verla.
+   * Concede o retira uno de los permisos que van con el Visor, aparte del
+   * módulo (ver PERMISOS_VISOR). Tener el Visor no implica ninguno.
    */
-  const handleObservaciones = async (modulo: ModuloConEstado) => {
+  const handlePermisoVisor = async (modulo: ModuloConEstado, permiso: PermisoVisor) => {
     if (!selectedUser) return;
-    const permitir = !modulo.ver_observaciones;
+    const permitir = !modulo[permiso];
 
     const previos = modulos;
-    const siguientes = modulos.map((m) => m.id === modulo.id ? { ...m, ver_observaciones: permitir } : m);
+    const siguientes = modulos.map((m) => m.id === modulo.id ? aplicarPermisoVisor(m, permiso, permitir) : m);
     setModulos(siguientes);
     modulosCache[selectedUser.id] = siguientes;
     setToggleErrors((prev) => { const n = { ...prev }; delete n[modulo.id]; return n; });
 
     try {
-      await apiFetch(`/admin/usuarios/${selectedUser.id}/modulos/${modulo.id}/observaciones`, {
+      await apiFetch(`/admin/usuarios/${selectedUser.id}/modulos/${modulo.id}/${RUTA_PERMISO_VISOR[permiso]}`, {
         method: 'PATCH',
         // `authHeaders()` solo pone la autorización: sin este encabezado Express
         // no interpreta el cuerpo y el permiso llegaba vacío al servidor.
         headers: { 'Content-Type': 'application/json' },
-        body:   JSON.stringify({ ver_observaciones: permitir }),
+        body:   JSON.stringify({ [permiso]: permitir }),
       });
     } catch (err) {
       setModulos(previos);
@@ -175,6 +240,30 @@ export const SeccionModulos: React.FC = () => {
       setToggleErrors((prev) => ({
         ...prev,
         [modulo.id]: err instanceof Error ? err.message : 'No se pudo cambiar el permiso',
+      }));
+    }
+  };
+
+  /** Oficinas y digitalizaciones que la persona puede revisar en el Visor. */
+  const handleAlcanceVisor = async (modulo: ModuloConEstado, cambio: Partial<AlcanceVisor>) => {
+    if (!selectedUser) return;
+    const previos = modulos;
+    const siguientes = modulos.map((m) => m.id === modulo.id ? { ...m, ...cambio } : m);
+    setModulos(siguientes);
+    modulosCache[selectedUser.id] = siguientes;
+    setToggleErrors((prev) => { const n = { ...prev }; delete n[modulo.id]; return n; });
+    try {
+      await apiFetch(`/admin/usuarios/${selectedUser.id}/modulos/${modulo.id}/alcance-visor`, {
+        method:  'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body:    JSON.stringify(cambio),
+      });
+    } catch (err) {
+      setModulos(previos);
+      modulosCache[selectedUser.id] = previos;
+      setToggleErrors((prev) => ({
+        ...prev,
+        [modulo.id]: err instanceof Error ? err.message : 'No se pudo cambiar el alcance',
       }));
     }
   };
@@ -443,13 +532,13 @@ export const SeccionModulos: React.FC = () => {
                         label={m.habilitado ? 'ON' : 'OFF'}
                       />
                     </div>
-                    {m.clave === 'visor_documentos' && m.habilitado && (
-                      <div style={{
+                    {m.clave === 'visor_documentos' && m.habilitado && PERMISOS_VISOR.map((p) => (
+                      <div key={p.permiso} style={{
                         display:        'flex',
                         alignItems:     'center',
                         justifyContent: 'space-between',
                         gap:            '12px',
-                        margin:         '6px 0 0 14px',
+                        margin:         p.requiereVer ? '4px 0 0 34px' : '6px 0 0 14px',
                         padding:        '10px 12px',
                         borderRadius:   '6px',
                         backgroundColor: theme.colors.background,
@@ -457,19 +546,24 @@ export const SeccionModulos: React.FC = () => {
                       }}>
                         <div>
                           <p style={{ margin: 0, fontWeight: 600, fontSize: '0.78rem', color: theme.colors.textPrimary }}>
-                            Ver observaciones del proveedor
+                            {p.titulo}
                           </p>
                           <p style={{ margin: '2px 0 0', fontSize: '0.7rem', color: theme.colors.textSecondary, maxWidth: '420px' }}>
-                            Lo que reportó quien digitalizó cada documento, incluido dónde el archivo
-                            digital no refleja el libro físico. Confidencial: concédelo solo a quien lo necesite.
+                            {p.descripcion}
                           </p>
                         </div>
                         <Toggle
-                          checked={Boolean(m.ver_observaciones)}
-                          onChange={() => handleObservaciones(m)}
-                          label={m.ver_observaciones ? 'SÍ' : 'NO'}
+                          checked={Boolean(m[p.permiso])}
+                          onChange={() => handlePermisoVisor(m, p.permiso)}
+                          label={m[p.permiso] ? 'SÍ' : 'NO'}
                         />
                       </div>
+                    ))}
+                    {m.clave === 'visor_documentos' && m.habilitado && (
+                      <AlcanceVisorAdmin
+                        alcance={{ delegaciones_permitidas: m.delegaciones_permitidas ?? null, campanias_permitidas: m.campanias_permitidas ?? null }}
+                        onCambiar={(cambio) => handleAlcanceVisor(m, cambio)}
+                      />
                     )}
                     {toggleErrors[m.id] && (
                       <p style={{ margin: '4px 0 0 14px', fontSize: '0.72rem', color: theme.colors.alert.red }}>

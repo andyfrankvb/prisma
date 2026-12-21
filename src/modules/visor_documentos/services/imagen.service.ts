@@ -47,7 +47,15 @@ export interface ImagenFojaResuelta {
   version:      VersionDigitalizacion;
 }
 
-async function buscarImagen(fojaId: number, version?: VersionDigitalizacion): Promise<ImagenRow> {
+/**
+ * `permitidas`: las digitalizaciones que la persona puede ver (null = todas).
+ * Pedir una que no puede es 403; sin pedir, se elige entre las que sí puede:
+ * la dictaminada solo si está permitida, si no la más reciente permitida.
+ */
+async function buscarImagen(fojaId: number, version?: VersionDigitalizacion, permitidas: string[] | null = null): Promise<ImagenRow> {
+  if (version && permitidas && !permitidas.includes(version)) {
+    throw new AppError('No tienes permiso para ver esa digitalización', 403);
+  }
   if (version) {
     const imagen = await db('visor_imagenes_foja').where({ foja_id: fojaId, version }).first();
     if (!imagen) throw new AppError(`No existe imagen para la foja ${fojaId} con versión ${version}`, 404);
@@ -59,7 +67,7 @@ async function buscarImagen(fojaId: number, version?: VersionDigitalizacion): Pr
     .select('version_seleccionada')
     .first();
 
-  if (dictamen) {
+  if (dictamen && (!permitidas || permitidas.includes(dictamen.version_seleccionada))) {
     const imagenDictaminada = await db('visor_imagenes_foja')
       .where({ foja_id: fojaId, version: dictamen.version_seleccionada })
       .first();
@@ -77,12 +85,17 @@ async function buscarImagen(fojaId: number, version?: VersionDigitalizacion): Pr
   //
   // Las versiones que no estén en el catálogo quedan al final (NULLS LAST) en
   // vez de desaparecer, y entre ellas decide la lista heredada.
-  const imagenes: ImagenRow[] = await db('visor_imagenes_foja as i')
+  const consulta = db('visor_imagenes_foja as i')
     .leftJoin('visor_campanias as c', 'c.clave', 'i.version')
     .where('i.foja_id', fojaId)
     .select('i.*')
     .orderByRaw('c.orden DESC NULLS LAST, i.id DESC');
-  if (!imagenes.length) throw new AppError(`No existen imágenes registradas para la foja ${fojaId}`, 404);
+  if (permitidas) consulta.whereIn('i.version', permitidas);
+  const imagenes: ImagenRow[] = await consulta;
+  if (!imagenes.length) {
+    if (permitidas) throw new AppError('Este documento no está en las digitalizaciones que tienes permitidas', 403);
+    throw new AppError(`No existen imágenes registradas para la foja ${fojaId}`, 404);
+  }
 
   const enCatalogo = await db('visor_campanias')
     .whereIn('clave', imagenes.map((i) => i.version))
@@ -130,37 +143,29 @@ async function cargarComoPdf(rutaAbsoluta: string, formato: string): Promise<PDF
 
 /** Dibuja el texto de marca de agua repetido en diagonal directo sobre cada página — sin rasterizar nada. */
 /**
- * Marca de agua de trazabilidad: quién consultó el documento, desde dónde y
- * cuándo, repetida en diagonal sobre cada página.
+ * Marca de agua: el nombre completo de quien consultó el documento, repetido
+ * en diagonal sobre cada página. Solo el nombre, por decisión del área: sin
+ * cuenta, IP ni fecha. Si la persona no tiene nombre registrado se usa su
+ * cuenta, para que la hoja nunca salga sin marca.
  *
- * Lleva el NOMBRE y no solo la cuenta: si una copia sale del sistema, quien la
- * reciba debe poder leer de quién salió sin tener que buscar a qué persona
- * corresponde un usuario como "andyfrank". La cuenta se conserva porque es la
- * que identifica sin ambigüedad —puede haber nombres repetidos— y la IP para
- * saber desde dónde se consultó.
- *
- * La hora va en la zona de Quintana Roo, no en la del servidor.
+ * La IP se sigue recibiendo (la firma no cambia para no tocar a quien llama),
+ * pero ya no se imprime.
  */
 async function agregarMarcaDeAgua(
   pdfDoc: PDFDocument,
   usuario: { nombre: string; email: string },
   ip: string,
 ): Promise<void> {
+  void ip;
   const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
-  const fechaHora = new Date().toLocaleString('es-MX', {
-    timeZone: 'America/Cancun',
-    year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
-  });
-  const quien = usuario.nombre?.trim()
-    ? `${usuario.nombre.trim()} (${usuario.email})`
-    : usuario.email;
-  const texto = `${quien} - ${ip} - ${fechaHora} - PRISMA RPPC`;
+  const texto = usuario.nombre?.trim() || usuario.email;
 
   for (const pagina of pdfDoc.getPages()) {
     const { width, height } = pagina.getSize();
     const fontSize = Math.max(10, Math.floor(width / 45));
     const spacingY = fontSize * 5;
-    const spacingX = texto.length * fontSize * 0.55;
+    // Con solo el nombre el texto es corto: se deja aire entre repeticiones.
+    const spacingX = (texto.length * 0.55 + 4) * fontSize;
 
     for (let y = -height; y < height * 2; y += spacingY) {
       for (let x = -width; x < width * 2; x += spacingX) {
@@ -177,6 +182,8 @@ async function agregarMarcaDeAgua(
 export interface ObtenerImagenOptions {
   fojaId:        number;
   version?:      VersionDigitalizacion;
+  /** Digitalizaciones que la persona puede ver; null = todas. */
+  permitidas?:   string[] | null;
   sinMarcaDeAgua: boolean;
   usuarioNombre: string;
   usuarioEmail:  string;
@@ -184,7 +191,7 @@ export interface ObtenerImagenOptions {
 }
 
 export async function obtenerImagenProcesada(opts: ObtenerImagenOptions): Promise<ImagenProcesadaResult> {
-  const imagen = await buscarImagen(opts.fojaId, opts.version);
+  const imagen = await buscarImagen(opts.fojaId, opts.version, opts.permitidas ?? null);
   const rutaAbsoluta = rutaAbsolutaSegura(imagen.ruta_storage);
 
   const pdfDoc = await cargarComoPdf(rutaAbsoluta, imagen.formato);
@@ -197,8 +204,10 @@ export async function obtenerImagenProcesada(opts: ObtenerImagenOptions): Promis
 }
 
 /** Usado por transcripcion.service.ts y merge.service.ts: resuelve la imagen sin reencodear. */
-export async function resolverImagenFoja(fojaId: number, version?: VersionDigitalizacion): Promise<ImagenFojaResuelta> {
-  const imagen = await buscarImagen(fojaId, version);
+export async function resolverImagenFoja(
+  fojaId: number, version?: VersionDigitalizacion, permitidas: string[] | null = null,
+): Promise<ImagenFojaResuelta> {
+  const imagen = await buscarImagen(fojaId, version, permitidas);
   return {
     rutaAbsoluta: rutaAbsolutaSegura(imagen.ruta_storage),
     formato:      imagen.formato,
