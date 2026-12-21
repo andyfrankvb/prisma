@@ -63,7 +63,7 @@ export const BuscadorInscripciones: React.FC<Props> = ({
           </div>
           <div style={{ flex: 1 }}>
             <label style={s.etiqueta}>Tomo</label>
-            <input style={s.input} value={tomoQuery} onChange={(e) => onTomoQueryChange(e.target.value)} placeholder="Ej. CXLIV" />
+            <input style={s.input} value={tomoQuery} onChange={(e) => onTomoQueryChange(e.target.value.toUpperCase())} placeholder="Ej. CXLIV" />
           </div>
         </div>
 
@@ -122,7 +122,7 @@ export const BuscadorInscripciones: React.FC<Props> = ({
                   {d.nombre}: sin archivo
                 </div>
                 <div style={{ color: theme.colors.textPrimary }}>
-                  {textoDictamen(d.estatus, d.observaciones) || 'El proveedor no entregó archivo de esta inscripción.'}
+                  {textoDictamen(d.estatus, d.observaciones) || 'Esta digitalización no tiene archivo de esta inscripción.'}
                 </div>
               </div>
             ))}
