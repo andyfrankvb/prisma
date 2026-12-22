@@ -5,14 +5,16 @@
  * Puerto de las consultas de TomosService (VISAR) a Knex.
  */
 import { filtrarTomoExacto } from './filtro-tomo';
+import { filtrarDelegaciones } from './oficina-tomo';
 import { db }       from '../../../db';
 import { AppError } from '../../../utils/AppError';
 import type { VisorTomo, VisorFoja, VisorLibroResumen } from '../visor.types';
 
 export async function listarTomos(delegacionId: number, seccionId: number): Promise<VisorTomo[]> {
-  return db('visor_tomos')
-    .where({ delegacion_id: delegacionId, seccion_id: seccionId })
-    .orderBy('indice_orden', 'asc');
+  return filtrarDelegaciones(db('visor_tomos as t'), 't', [delegacionId])
+    .where('t.seccion_id', seccionId)
+    .select('t.*')
+    .orderBy('t.indice_orden', 'asc');
 }
 
 /**
@@ -33,7 +35,6 @@ export async function listarLibros(
 ): Promise<VisorLibroResumen[]> {
   let query = db('visor_tomos as t')
     .join('visor_secciones as s', 's.id', 't.seccion_id')
-    .where('t.delegacion_id', delegacionId)
     .select(
       't.id',
       's.numero as seccion_numero', 's.nombre as seccion_nombre',
@@ -102,6 +103,7 @@ export async function listarLibros(
     })
     .orderBy(['s.numero', 't.indice_orden', 't.volumen']);
 
+  query = filtrarDelegaciones(query, 't', [delegacionId]);
   if (seccionId) query = query.andWhere('t.seccion_id', seccionId);
   query = filtrarTomoExacto(query, tomoQuery);
 
@@ -130,10 +132,10 @@ export async function buscarTomo(
   seccionId: number,
   numeroRomano: string,
 ): Promise<VisorTomo> {
-  const tomo = await db('visor_tomos')
-    .where({ delegacion_id: delegacionId, seccion_id: seccionId })
-    .andWhereRaw('UPPER(numero_romano) = UPPER(?)', [numeroRomano])
-    .first();
+  const tomo = await filtrarDelegaciones(db('visor_tomos as t'), 't', [delegacionId])
+    .where('t.seccion_id', seccionId)
+    .andWhereRaw('UPPER(t.numero_romano) = UPPER(?)', [numeroRomano])
+    .first('t.*');
   if (!tomo) throw new AppError('Tomo no encontrado', 404);
   return tomo;
 }

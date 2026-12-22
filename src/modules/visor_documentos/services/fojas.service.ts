@@ -28,6 +28,7 @@ export async function listarImagenesDeFoja(fojaId: number): Promise<VisorImagenF
   return db('visor_imagenes_foja as i')
     .leftJoin('visor_campanias as c', 'c.clave', 'i.version')
     .where('i.foja_id', fojaId)
+    .whereNull('i.igual_a') // copia exacta de otra digitalización
     .select(
       'i.id', 'i.foja_id', 'i.version', 'i.ruta_storage', 'i.formato',
       'i.estatus', 'i.observaciones', 'i.created_at',

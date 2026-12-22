@@ -28,6 +28,7 @@ import path from 'path';
 import { Request, Response, NextFunction } from 'express';
 import { AppError } from '../../utils/AppError';
 import { db }        from '../../db';
+import { sqlDelegacionDeTomo } from './services/oficina-tomo';
 import type { AuthUser } from '../oficialia_partes/oficios.types';
 import * as catalogoService     from './services/catalogo.service';
 import * as tomosService        from './services/tomos.service';
@@ -65,7 +66,9 @@ function requireDelegacion(alcance: AlcanceDelVisor, delegacionId: number): void
 
 async function requireTomoPermitido(alcance: AlcanceDelVisor, tomoId: number): Promise<void> {
   if (alcance.delegaciones === null) return;
-  const tomo: { delegacion_id: number } | undefined = await db('visor_tomos').where({ id: tomoId }).first('delegacion_id');
+  const tomo: { delegacion_id: number } | undefined = await db('visor_tomos as t')
+    .where('t.id', tomoId)
+    .first(db.raw(`${sqlDelegacionDeTomo('t')} AS delegacion_id`));
   if (!tomo) throw new AppError('Tomo no encontrado', 404);
   requireDelegacion(alcance, tomo.delegacion_id);
 }
@@ -75,7 +78,7 @@ async function requireFojaPermitida(alcance: AlcanceDelVisor, fojaId: number): P
   const fila: { delegacion_id: number } | undefined = await db('visor_fojas as f')
     .join('visor_tomos as t', 't.id', 'f.tomo_id')
     .where('f.id', fojaId)
-    .first('t.delegacion_id');
+    .first(db.raw(`${sqlDelegacionDeTomo('t')} AS delegacion_id`));
   if (!fila) throw new AppError('Foja no encontrada', 404);
   requireDelegacion(alcance, fila.delegacion_id);
 }
