@@ -9,6 +9,7 @@
  * consulta.
  */
 import { filtrarTomoExacto } from './filtro-tomo';
+import { filtrarDelegaciones } from './oficina-tomo';
 import { db } from '../../../db';
 import type { VisorInscripcion, VisorInscripcionConTomo } from '../visor.types';
 
@@ -39,7 +40,6 @@ export async function buscarInscripciones(filtros: FiltrosBusquedaInscripciones)
   let query = db('visor_inscripciones as i')
     .join('visor_tomos as t', 't.id', 'i.tomo_id')
     .join('visor_secciones as s', 's.id', 't.seccion_id')
-    .where('t.delegacion_id', filtros.delegacionId)
     .select(
       'i.id', 'i.tomo_id', 'i.foja_id', 'i.numero_inscripcion',
       'i.numero_inscripcion_texto', 'i.numero_final', 'i.volumen',
@@ -64,6 +64,7 @@ export async function buscarInscripciones(filtros: FiltrosBusquedaInscripciones)
             FROM visor_imagenes_foja im
             JOIN visor_campanias     c ON c.clave = im.version
            WHERE im.foja_id = i.foja_id
+             AND im.igual_a IS NULL -- las repetidas de otra no se ofrecen
           UNION ALL
           SELECT c.clave, c.nombre, c.anio, c.orden, n.estatus, n.observaciones, true AS sin_archivo
             FROM visor_notas_sin_archivo n
@@ -80,6 +81,7 @@ export async function buscarInscripciones(filtros: FiltrosBusquedaInscripciones)
     .orderBy(['t.indice_orden', 't.numero_romano', 'i.numero_inscripcion'])
     .limit(filtros.limit);
 
+  query = filtrarDelegaciones(query, 't', [filtros.delegacionId]);
   if (filtros.seccionId) query = query.andWhere('t.seccion_id', filtros.seccionId);
 
   // Acotar a ciertas campañas: deja fuera las inscripciones que no tengan
@@ -92,6 +94,7 @@ export async function buscarInscripciones(filtros: FiltrosBusquedaInscripciones)
         this.select(db.raw('1'))
           .from('visor_imagenes_foja as im2')
           .whereRaw('im2.foja_id = i.foja_id')
+          .whereNull('im2.igual_a')
           .whereIn('im2.version', campanias);
       }).orWhereExists(function () {
         // Las que esa campaña dictaminó sin archivo también son "de" ella.

@@ -51,13 +51,15 @@ export interface ImagenFojaResuelta {
  * `permitidas`: las digitalizaciones que la persona puede ver (null = todas).
  * Pedir una que no puede es 403; sin pedir, se elige entre las que sí puede:
  * la dictaminada solo si está permitida, si no la más reciente permitida.
+ *
+ * Las que son copia exacta de otra digitalización (`igual_a`) no se ofrecen.
  */
 async function buscarImagen(fojaId: number, version?: VersionDigitalizacion, permitidas: string[] | null = null): Promise<ImagenRow> {
   if (version && permitidas && !permitidas.includes(version)) {
     throw new AppError('No tienes permiso para ver esa digitalización', 403);
   }
   if (version) {
-    const imagen = await db('visor_imagenes_foja').where({ foja_id: fojaId, version }).first();
+    const imagen = await db('visor_imagenes_foja').where({ foja_id: fojaId, version }).whereNull('igual_a').first();
     if (!imagen) throw new AppError(`No existe imagen para la foja ${fojaId} con versión ${version}`, 404);
     return imagen;
   }
@@ -70,6 +72,7 @@ async function buscarImagen(fojaId: number, version?: VersionDigitalizacion, per
   if (dictamen && (!permitidas || permitidas.includes(dictamen.version_seleccionada))) {
     const imagenDictaminada = await db('visor_imagenes_foja')
       .where({ foja_id: fojaId, version: dictamen.version_seleccionada })
+      .whereNull('igual_a')
       .first();
     if (imagenDictaminada) return imagenDictaminada;
   }
@@ -88,6 +91,7 @@ async function buscarImagen(fojaId: number, version?: VersionDigitalizacion, per
   const consulta = db('visor_imagenes_foja as i')
     .leftJoin('visor_campanias as c', 'c.clave', 'i.version')
     .where('i.foja_id', fojaId)
+    .whereNull('i.igual_a')
     .select('i.*')
     .orderByRaw('c.orden DESC NULLS LAST, i.id DESC');
   if (permitidas) consulta.whereIn('i.version', permitidas);

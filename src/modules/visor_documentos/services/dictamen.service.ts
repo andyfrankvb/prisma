@@ -59,6 +59,7 @@ export async function guardarDictamen(
 
   const imagenVersion = await db('visor_imagenes_foja')
     .where({ foja_id: fojaId, version: payload.version_seleccionada })
+    .whereNull('igual_a')
     .first();
   if (!imagenVersion) {
     throw new AppError(`La foja no tiene una imagen cargada para la versión ${payload.version_seleccionada}`, 422);

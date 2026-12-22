@@ -17,6 +17,7 @@
  * hay transcritos en total: sin ese dato, no encontrar nada se confunde con que
  * no exista.
  */
+import { filtrarDelegaciones, sqlDelegacionDeTomo } from './oficina-tomo';
 import { db } from '../../../db';
 
 /** Configuración de búsqueda en español y sin acentos (ver la migración). */
@@ -67,7 +68,7 @@ export async function buscarEnTranscripciones(
   let query = db('visor_transcripciones_foja as t')
     .join('visor_fojas as f',        'f.id',   't.foja_id')
     .join('visor_tomos as tm',       'tm.id',  'f.tomo_id')
-    .join('visor_delegaciones as d', 'd.id',   'tm.delegacion_id')
+    .join('visor_delegaciones as d', 'd.id',   db.raw(sqlDelegacionDeTomo('tm')))
     .join('visor_secciones as s',    's.id',   'tm.seccion_id')
     .leftJoin('visor_campanias as c', 'c.clave', 't.version')
     // La inscripción es opcional: una foja de libro no tiene.
@@ -89,8 +90,8 @@ export async function buscarEnTranscripciones(
     .orderBy('relevancia', 'desc')
     .limit(filtros.limit);
 
-  if (filtros.delegacionId) query = query.andWhere('tm.delegacion_id', filtros.delegacionId);
-  if (filtros.delegaciones) query = query.whereIn('tm.delegacion_id', filtros.delegaciones);
+  if (filtros.delegacionId) query = filtrarDelegaciones(query, 'tm', [filtros.delegacionId]);
+  if (filtros.delegaciones) query = filtrarDelegaciones(query, 'tm', filtros.delegaciones);
   if (filtros.seccionId)    query = query.andWhere('tm.seccion_id', filtros.seccionId);
   if (filtros.campanias?.length) query = query.whereIn('t.version', filtros.campanias);
 
