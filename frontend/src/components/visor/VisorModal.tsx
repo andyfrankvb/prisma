@@ -30,7 +30,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Icono } from '../Icono';
 import { theme } from '../../theme';
-import { getDictamen, getDocumentoFoja, getFoja } from '../../services/visorApi';
+import { descargarArchivoFoja, getDictamen, getDocumentoFoja, getFoja } from '../../services/visorApi';
 import type { DocumentoFoja } from '../../services/visorApi';
 import { SelectorVersion, ObservacionVersion, etiquetaVersion } from './SelectorVersion';
 import { PanelCuraduria } from './PanelCuraduria';
@@ -62,16 +62,22 @@ interface Props {
   items:        VisorModalItem[];
   indiceActual: number;
   onCambiarIndice: (i: number) => void;
-  /** Cambia cuando el listado es de otro libro/búsqueda: limpia el cache de blobs. */
-  cacheKey: string | number | null;
+  /** Foja seleccionada en la tabla y aún sin abrir: su documento se va adelantando. */
+  fojaPorAbrir: number | null;
   /** Lo que la persona puede hacer además de consultar (ver detalles, transcribir, dictaminar). */
   permisos: VisorMisPermisos;
 }
 
+/** Documentos que se conservan en memoria para volver a ellos sin esperar. */
+const MAX_DOCUMENTOS_GUARDADOS = 30;
+
+/** Cuántos documentos siguientes se van trayendo mientras se ve el actual. */
+const DOCUMENTOS_ADELANTADOS = 3;
+
 type Pestania = 'documentos' | 'dictamen' | 'transcripcion';
 
 
-export const VisorModal: React.FC<Props> = ({ abierto, onCerrar, items, indiceActual, onCambiarIndice, cacheKey, permisos }) => {
+export const VisorModal: React.FC<Props> = ({ abierto, onCerrar, items, indiceActual, onCambiarIndice, fojaPorAbrir, permisos }) => {
   const item = items[indiceActual] ?? null;
 
   const [fojaDetalle, setFojaDetalle] = useState<VisorFojaDetalle | null>(null);
@@ -103,16 +109,12 @@ export const VisorModal: React.FC<Props> = ({ abierto, onCerrar, items, indiceAc
     setPestania(items.length > 1 ? 'documentos' : permisos.ver_observaciones ? 'dictamen' : 'documentos');
   }, [abierto, items.length, permisos.ver_observaciones]);
 
-  const cacheRef = useRef<Map<string, DocumentoFoja | null>>(new Map());
-  const cacheKeyRef = useRef<string | number | null>(null);
+  /**
+   * Documentos ya pedidos, terminados o en camino. Guardar la petición y no el
+   * resultado evita pedir dos veces el que se estaba adelantando.
+   */
+  const cacheRef = useRef<Map<string, Promise<DocumentoFoja | null>>>(new Map());
   const objectUrlRef = useRef<string | null>(null);
-
-  useEffect(() => {
-    if (cacheKeyRef.current !== cacheKey) {
-      cacheRef.current.clear();
-      cacheKeyRef.current = cacheKey;
-    }
-  }, [cacheKey]);
 
   // Cerrar el visor olvida la campaña elegida: la siguiente búsqueda empieza
   // en automática.
@@ -139,13 +141,55 @@ export const VisorModal: React.FC<Props> = ({ abierto, onCerrar, items, indiceAc
   };
 
   /** Trae el documento (con cache). null = la foja no tiene esa versión. */
-  const traerDocumento = async (fojaId: number, version?: VersionDigitalizacion): Promise<DocumentoFoja | null> => {
+  const traerDocumento = (fojaId: number, version?: VersionDigitalizacion): Promise<DocumentoFoja | null> => {
+    const cache = cacheRef.current;
     const clave = `${fojaId}:${version ?? 'auto'}`;
-    if (cacheRef.current.has(clave)) return cacheRef.current.get(clave) ?? null;
-    const doc = await getDocumentoFoja(fojaId, version);
-    cacheRef.current.set(clave, doc);
-    return doc;
+    const guardado = cache.get(clave);
+    if (guardado) return guardado;
+    const peticion = getDocumentoFoja(fojaId, version);
+    cache.set(clave, peticion);
+    // Un error no se guarda: al volver a abrirlo se intenta de nuevo.
+    peticion.catch(() => { if (cache.get(clave) === peticion) cache.delete(clave); });
+    // Map conserva el orden de llegada: sale el más antiguo.
+    for (const vieja of cache.keys()) {
+      if (cache.size <= MAX_DOCUMENTOS_GUARDADOS) break;
+      cache.delete(vieja);
+    }
+    return peticion;
   };
+
+  // Casi toda la espera es leer el archivo del acervo en red. Se adelanta el
+  // que la persona ya seleccionó en la tabla, antes de que presione Ver.
+  useEffect(() => {
+    if (abierto || !fojaPorAbrir) return;
+    traerDocumento(fojaPorAbrir).catch(() => undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [abierto, fojaPorAbrir]);
+
+  // Con la hoja ya en pantalla se adelantan los siguientes y luego el anterior,
+  // para que al cambiar aparezcan de inmediato. Uno por uno y en ese orden: el
+  // acervo en red no lee más rápido en paralelo, y pedir varios a la vez retrasa
+  // justo el que se va a abrir primero.
+  useEffect(() => {
+    if (!abierto || !pdfUrl) return;
+    let cancelado = false;
+    const vecinos = [
+      ...items.slice(indiceActual + 1, indiceActual + 1 + DOCUMENTOS_ADELANTADOS),
+      ...items.slice(Math.max(0, indiceActual - 1), indiceActual),
+    ];
+    (async () => {
+      for (const vecino of vecinos) {
+        if (cancelado) return;
+        try {
+          const pedida = versionPreferida ?? vecino.version;
+          const doc = await traerDocumento(vecino.fojaId, pedida);
+          if (!doc && pedida && !cancelado) await traerDocumento(vecino.fojaId);
+        } catch { /* Si falla, se pedirá al abrirlo y ahí se avisa. */ }
+      }
+    })();
+    return () => { cancelado = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [abierto, pdfUrl]);
 
   // Carga el PDF al cambiar de foja o de campaña elegida.
   useEffect(() => {
@@ -248,7 +292,30 @@ export const VisorModal: React.FC<Props> = ({ abierto, onCerrar, items, indiceAc
 
   // Las herramientas de la hoja viven en el panel; el hook va antes de
   // cualquier return (usa Hooks por dentro).
-  const herramientas = useHerramientasPdf(pdfUrl, `${item?.titulo ?? 'documento'}.pdf`);
+  const herramientas = useHerramientasPdf(pdfUrl);
+
+  // Descargar trae el archivo original, no el de pantalla: sin marca de agua y
+  // con su nombre. El servidor vuelve a revisar el permiso.
+  const [descargando, setDescargando] = useState(false);
+  const [errorDescarga, setErrorDescarga] = useState<string | null>(null);
+  useEffect(() => { setErrorDescarga(null); }, [item?.fojaId, versionMostrada]);
+  const descargar = async (): Promise<void> => {
+    if (!item || descargando) return;
+    setDescargando(true);
+    setErrorDescarga(null);
+    try {
+      const { blob, nombre } = await descargarArchivoFoja(item.fojaId, versionMostrada ?? undefined);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = nombre;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (e) {
+      setErrorDescarga(e instanceof Error ? e.message : 'No se pudo descargar el archivo.');
+    } finally {
+      setDescargando(false);
+    }
+  };
 
   // Al plegar o desplegar el panel cambia el ancho de la hoja: se vuelve a
   // ajustar al ancho para aprovecharlo. No al abrir (ya abre al ancho).
@@ -349,8 +416,13 @@ export const VisorModal: React.FC<Props> = ({ abierto, onCerrar, items, indiceAc
               <BarraHerramientasPdf
                 herramientas={herramientas}
                 puedeDescargar={permisos.puede_descargar}
+                onDescargar={() => { void descargar(); }}
+                descargando={descargando}
                 deshabilitado={!pdfUrl || cargando}
               />
+              {errorDescarga && (
+                <span role="alert" style={{ fontSize: '0.75rem', color: theme.colors.primary }}>{errorDescarga}</span>
+              )}
             </Seccion>
           </div>
 

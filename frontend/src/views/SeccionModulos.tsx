@@ -82,7 +82,7 @@ const PERMISOS_VISOR: { permiso: PermisoVisor; titulo: string; descripcion: stri
     permiso:     'puede_descargar',
     titulo:      'Descargar documentos',
     descripcion: 'El botón Descargar del visor y Descargar rango en Libros, solo de las oficinas y '
-               + 'digitalizaciones que puede revisar.',
+               + 'digitalizaciones que puede revisar. Los archivos se descargan sin marca de agua.',
     requiereVer: false,
   },
 ];

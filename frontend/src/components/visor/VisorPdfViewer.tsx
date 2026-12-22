@@ -9,7 +9,7 @@
  *
  * A propósito NO se usa `defaultLayoutPlugin` de @react-pdf-viewer — ese
  * trae de fábrica un panel de miniaturas/outline que quitaba espacio útil al
- * documento. Con los plugins sueltos (zoom/rotate/get-file) ese panel
+ * documento. Con los plugins sueltos (zoom/rotate) ese panel
  * nunca existe.
  *
  * Está partido en tres para que las herramientas vivan lejos de la hoja (en
@@ -31,8 +31,6 @@ import { zoomPlugin } from '@react-pdf-viewer/zoom';
 import type { ZoomPlugin } from '@react-pdf-viewer/zoom';
 import { rotatePlugin } from '@react-pdf-viewer/rotate';
 import type { RotatePlugin } from '@react-pdf-viewer/rotate';
-import { getFilePlugin } from '@react-pdf-viewer/get-file';
-import type { GetFilePlugin } from '@react-pdf-viewer/get-file';
 // @ts-ignore — Vite resuelve `?url` a la ruta del asset servido; sin tipos propios.
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.js?url';
 import { Icono } from '../Icono';
@@ -47,7 +45,6 @@ export interface HerramientasPdf {
   plugins:       Plugin[];
   zoom:          ZoomPlugin;
   rotar:         RotatePlugin;
-  archivo:       GetFilePlugin;
   /** Contenedor de la hoja. */
   contenedorRef: React.RefObject<HTMLDivElement>;
   ajustarAncho:          () => void;
@@ -73,10 +70,9 @@ export interface HerramientasPdf {
  * aquí, nunca envueltos en un useMemo/useEffect nuestro (rompería las reglas de
  * Hooks). Quien use este hook debe llamarlo siempre, antes de cualquier return.
  */
-export function useHerramientasPdf(pdfUrl: string | null, nombreArchivo: string): HerramientasPdf {
+export function useHerramientasPdf(pdfUrl: string | null): HerramientasPdf {
   const zoom = zoomPlugin();
   const rotar = rotatePlugin();
-  const archivo = getFilePlugin({ fileNameGenerator: () => nombreArchivo });
 
   const contenedorRef = useRef<HTMLDivElement>(null);
 
@@ -199,9 +195,9 @@ export function useHerramientasPdf(pdfUrl: string | null, nombreArchivo: string)
   };
 
   return {
-    plugins: [zoom, rotar, archivo, paginas],
+    plugins: [zoom, rotar, paginas],
     rotacion, restaurarPosicion,
-    zoom, rotar, archivo, contenedorRef,
+    zoom, rotar, contenedorRef,
     ajustarAncho:          () => { zoom.zoomTo(SpecialZoomLevel.PageWidth); setNecesitaAncho(false); },
     // Página completa o 100% sacan a la hoja del ancho: Bajar vuelve a empezar por ajustarla.
     ajustarPaginaCompleta: () => { zoom.zoomTo(SpecialZoomLevel.PageFit); setNecesitaAncho(true); },
@@ -250,6 +246,9 @@ const Centrado: React.FC<{ children: React.ReactNode }> = ({ children }) => (
 interface PropsBarra {
   herramientas:   HerramientasPdf;
   puedeDescargar: boolean;
+  /** Baja el archivo original (el de pantalla lleva marca de agua). */
+  onDescargar:    () => void;
+  descargando:    boolean;
   /** Sin documento cargado los botones no harían nada. */
   deshabilitado:  boolean;
 }
@@ -262,10 +261,9 @@ interface PropsBarra {
  *   3. Bajar/Subir en la misma página (lo más usado, en guinda) y descargar.
  * El cambio de página va aparte, en `BarraPaginasPdf`.
  */
-export const BarraHerramientasPdf: React.FC<PropsBarra> = ({ herramientas, puedeDescargar, deshabilitado }) => {
+export const BarraHerramientasPdf: React.FC<PropsBarra> = ({ herramientas, puedeDescargar, onDescargar, descargando, deshabilitado }) => {
   const { ZoomIn, ZoomOut, CurrentScale } = herramientas.zoom;
   const { Rotate } = herramientas.rotar;
-  const { Download } = herramientas.archivo;
 
   return (
     <div role="toolbar" aria-label="Herramientas del documento"
@@ -309,9 +307,9 @@ export const BarraHerramientasPdf: React.FC<PropsBarra> = ({ herramientas, puede
         </button>
         {puedeDescargar && (
           <div style={grupo}>
-            <Download>{(props) => (
-              <Boton titulo="Descargar" onClick={props.onClick}><Icono nombre="descargar" size={16} /></Boton>
-            )}</Download>
+            <Boton titulo={descargando ? 'Descargando…' : 'Descargar'} onClick={onDescargar} deshabilitado={descargando}>
+              <Icono nombre="descargar" size={16} />
+            </Boton>
           </div>
         )}
       </div>
@@ -325,7 +323,7 @@ export const BarraHerramientasPdf: React.FC<PropsBarra> = ({ herramientas, puede
  * siguiente. Va aparte de las herramientas para ponerlo junto a la
  * navegación entre inscripciones.
  */
-export const BarraPaginasPdf: React.FC<Omit<PropsBarra, 'puedeDescargar'>> = ({ herramientas, deshabilitado }) => (
+export const BarraPaginasPdf: React.FC<Pick<PropsBarra, 'herramientas' | 'deshabilitado'>> = ({ herramientas, deshabilitado }) => (
   <div role="group" aria-label="Páginas"
     style={{ ...grupo, opacity: deshabilitado ? 0.5 : 1, pointerEvents: deshabilitado ? 'none' : 'auto' }}>
     <Boton titulo="Página anterior" onClick={herramientas.paginaAnterior} texto="‹ Anterior" llenar

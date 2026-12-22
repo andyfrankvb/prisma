@@ -167,6 +167,17 @@ export async function getDocumentoFoja(fojaId: number, version?: VersionDigitali
   return { blob, versionServida: res.headers.get('X-Visor-Version-Servida') };
 }
 
+/** El archivo original de una foja: sin marca de agua y con su nombre. Requiere el permiso de descarga. */
+export async function descargarArchivoFoja(
+  fojaId: number, version?: VersionDigitalizacion,
+): Promise<{ blob: Blob; nombre: string }> {
+  const qs = version ? `?${new URLSearchParams({ version })}` : '';
+  const res = await fetch(`${BASE}/fojas/${fojaId}/descarga${qs}`, { headers: authHeaders() });
+  const blob = await handleBlobResponse(res);
+  const nombre = res.headers.get('X-Visor-Archivo');
+  return { blob, nombre: nombre ? decodeURIComponent(nombre) : `documento-${fojaId}.pdf` };
+}
+
 export async function mergeRangoPdf(tomoId: number, desde: number, hasta: number): Promise<Blob> {
   const res = await fetch(`${BASE}/tomos/${tomoId}/merge-rango`, {
     method:  'POST',
