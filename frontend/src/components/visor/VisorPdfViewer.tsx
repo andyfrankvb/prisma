@@ -58,6 +58,8 @@ export interface HerramientasPdf {
   totalPaginas:    number;
   paginaAnterior:  () => void;
   paginaSiguiente: () => void;
+  primeraPagina:   () => void;
+  ultimaPagina:    () => void;
   /** Giro actual en grados (0, 90, 180 o 270). */
   rotacion:        number;
   /** Deja la hoja como abrió: sin giro y al ancho. */
@@ -77,8 +79,10 @@ export function useHerramientasPdf(pdfUrl: string | null): HerramientasPdf {
   const contenedorRef = useRef<HTMLDivElement>(null);
 
   /**
-   * Página anterior / siguiente. Este plugin propio solo toma de
-   * @react-pdf-viewer las funciones para moverse y avisa en qué página va.
+   * Cambio de página. Este plugin propio solo toma de @react-pdf-viewer las
+   * funciones para moverse. En qué página va se lee de la pantalla (ver
+   * `alDesplazar`): el dato del visor llega con retraso, y tras un salto largo
+   * el contador y Anterior/Siguiente partían de una página equivocada.
    */
   const funcionesRef = useRef<PluginFunctions | null>(null);
   const paginaRef = useRef(0);
@@ -90,14 +94,10 @@ export function useHerramientasPdf(pdfUrl: string | null): HerramientasPdf {
     install: (f) => { funcionesRef.current = f; },
     onDocumentLoad: ({ doc }) => { setTotalPaginas(doc.numPages); },
     onViewerStateChange: (estado) => {
-      if (estado.pageIndex !== paginaRef.current) {
-        paginaRef.current = estado.pageIndex;
-        // Llega mientras el visor actualiza su estado: se avisa después.
-        queueMicrotask(() => setPagina(estado.pageIndex + 1));
-      }
       const giro = ((estado.rotation % 360) + 360) % 360;
       if (giro !== rotacionRef.current) {
         rotacionRef.current = giro;
+        // Llega mientras el visor actualiza su estado: se avisa después.
         queueMicrotask(() => setRotacion(giro));
       }
       return estado;
@@ -141,6 +141,23 @@ export function useHerramientasPdf(pdfUrl: string | null): HerramientasPdf {
     return { arriba, abajo: arriba + r.height };
   };
 
+  /** Número (desde 1) de la página que ocupa el centro; null si aún no se dibuja. */
+  const numeroEnPantalla = (c: HTMLElement): number | null => {
+    const centro = c.getBoundingClientRect().top + c.clientHeight / 2;
+    const hoja = Array.from(c.querySelectorAll<HTMLElement>('.rpv-core__inner-page'))
+      .find((h) => { const r = h.getBoundingClientRect(); return r.top <= centro && r.bottom >= centro; });
+    // El visor las rotula "Page 7".
+    const numero = Number(hoja?.getAttribute('aria-label')?.match(/\d+/)?.[0]);
+    return numero > 0 ? numero : null;
+  };
+
+  const irAPagina = (numero: number): void => {
+    if (numero < 1 || numero > totalPaginas) return;
+    paginaRef.current = numero - 1;
+    setPagina(numero);
+    void funcionesRef.current?.jumpToPage(numero - 1);
+  };
+
   // La etiqueta dice lo que hará el siguiente clic según el scroll real: si la
   // persona baja con la rueda hasta el pie, el botón ya dice "Subir". El scroll
   // no burbujea: se escucha en captura (el contenedor aparece al cargar).
@@ -151,6 +168,8 @@ export function useHerramientasPdf(pdfUrl: string | null): HerramientasPdf {
       const c = scrollDelDocumento();
       const p = c && paginaEnPantalla(c);
       if (c && p) setEnElPie(c.scrollTop + c.clientHeight >= p.abajo - 6);
+      const visible = c && numeroEnPantalla(c);
+      if (visible) { paginaRef.current = visible - 1; setPagina(visible); }
     };
     raiz.addEventListener('scroll', alDesplazar, true);
     return () => raiz.removeEventListener('scroll', alDesplazar, true);
@@ -204,8 +223,10 @@ export function useHerramientasPdf(pdfUrl: string | null): HerramientasPdf {
     tamanoReal:            () => { zoom.zoomTo(1); setNecesitaAncho(true); },
     recorrerPagina, accionRecorrer,
     pagina, totalPaginas,
-    paginaAnterior:  () => { void funcionesRef.current?.jumpToPreviousPage(); },
-    paginaSiguiente: () => { void funcionesRef.current?.jumpToNextPage(); },
+    paginaAnterior:  () => irAPagina(paginaRef.current),
+    paginaSiguiente: () => irAPagina(paginaRef.current + 2),
+    primeraPagina:   () => irAPagina(1),
+    ultimaPagina:    () => irAPagina(totalPaginas),
   };
 }
 
@@ -229,7 +250,7 @@ export const VisorPdfViewer: React.FC<PropsVisor> = ({ herramientas, pdfUrl, car
     )}
     {!cargando && !error && pdfUrl && (
       <Worker workerUrl={pdfWorkerUrl}>
-        <Viewer fileUrl={pdfUrl} defaultScale={SpecialZoomLevel.PageWidth} plugins={herramientas.plugins} />
+        <Viewer fileUrl={pdfUrl} defaultScale={SpecialZoomLevel.PageWidth} enableSmoothScroll={false} plugins={herramientas.plugins} />
       </Worker>
     )}
   </div>
@@ -319,13 +340,16 @@ export const BarraHerramientasPdf: React.FC<PropsBarra> = ({ herramientas, puede
 };
 
 /**
- * Cambio de página dentro del documento: anterior · "Pág. N de total" ·
- * siguiente. Va aparte de las herramientas para ponerlo junto a la
+ * Cambio de página dentro del documento: « primera · anterior ·
+ * "Pág. N de total" · siguiente · última ». Va aparte de las herramientas para ponerlo junto a la
  * navegación entre inscripciones.
  */
 export const BarraPaginasPdf: React.FC<Pick<PropsBarra, 'herramientas' | 'deshabilitado'>> = ({ herramientas, deshabilitado }) => (
   <div role="group" aria-label="Páginas"
     style={{ ...grupo, opacity: deshabilitado ? 0.5 : 1, pointerEvents: deshabilitado ? 'none' : 'auto' }}>
+    <Boton titulo="Primera página" onClick={herramientas.primeraPagina} deshabilitado={herramientas.pagina <= 1}>
+      <span aria-hidden="true" style={simboloExtremo}>«</span>
+    </Boton>
     <Boton titulo="Página anterior" onClick={herramientas.paginaAnterior} texto="‹ Anterior" llenar
       deshabilitado={herramientas.pagina <= 1} />
     <span style={{ flex: 1, textAlign: 'center', fontSize: '0.78rem', fontWeight: 700, color: theme.colors.textPrimary, whiteSpace: 'nowrap' }}>
@@ -333,11 +357,17 @@ export const BarraPaginasPdf: React.FC<Pick<PropsBarra, 'herramientas' | 'deshab
     </span>
     <Boton titulo="Página siguiente" onClick={herramientas.paginaSiguiente} texto="Siguiente ›" llenar
       deshabilitado={!herramientas.totalPaginas || herramientas.pagina >= herramientas.totalPaginas} />
+    <Boton titulo="Última página" onClick={herramientas.ultimaPagina}
+      deshabilitado={!herramientas.totalPaginas || herramientas.pagina >= herramientas.totalPaginas}>
+      <span aria-hidden="true" style={simboloExtremo}>»</span>
+    </Boton>
   </div>
 );
 
-/** Botones que van juntos: un solo borde alrededor, sin bordes entre ellos. */
+/** « y »: ir a la primera o a la última página. */
+const simboloExtremo: React.CSSProperties = { fontSize: '1.05rem', lineHeight: 1 };
 
+/** Botones que van juntos: un solo borde alrededor, sin bordes entre ellos. */
 const grupo: React.CSSProperties = {
   display: 'flex', alignItems: 'center', gap: 2, padding: 2,
   border: `1px solid ${theme.colors.border}`, borderRadius: theme.radius.sm, background: theme.colors.surface,
