@@ -8,7 +8,7 @@ import {
   listarDelegaciones, listarSecciones, listarCampanias, buscarEnTranscripciones,
   listarTomos, buscarTomo, listarFojasDeTomo, listarLibros, mergeRango,
   listarInscripcionesDeTomo, buscarInscripcion, buscarInscripciones,
-  obtenerFoja, obtenerImagen,
+  obtenerFoja, obtenerImagen, descargarArchivo,
   obtenerDictamen, guardarDictamen, obtenerHistorialDictamen, obtenerMisPermisos,
   obtenerTranscripcion, generarTranscripcion, actualizarTranscripcion,
 } from './visor.controller';
@@ -34,6 +34,7 @@ router.get('/tomos/:id/inscripciones/buscar', buscarInscripcion);
 
 router.get('/fojas/:id',                obtenerFoja);
 router.get('/fojas/:id/imagen',         obtenerImagen);
+router.get('/fojas/:id/descarga',       descargarArchivo);
 router.get('/fojas/:id/dictamen',       obtenerDictamen);
 router.post('/fojas/:id/dictamen',      guardarDictamen);
 router.get('/fojas/:id/dictamen/historial', obtenerHistorialDictamen);

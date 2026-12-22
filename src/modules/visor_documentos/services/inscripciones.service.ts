@@ -119,3 +119,15 @@ export async function buscarInscripciones(filtros: FiltrosBusquedaInscripciones)
 
   return query;
 }
+
+/**
+ * El dato "Archivo" de la inscripción que contiene la foja, p. ej.
+ * `XLI-01-04-02_02-0149` (tomo-sección-oficina-volumen-inscripción). Nulo si la
+ * foja es una página de libro.
+ */
+export async function asignacionDeFoja(fojaId: number): Promise<string | null> {
+  const fila: { asignacion: string } | undefined = await db('visor_inscripciones')
+    .where({ foja_id: fojaId })
+    .first('asignacion');
+  return fila?.asignacion.trim() || null;
+}

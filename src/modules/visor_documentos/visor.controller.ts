@@ -16,12 +16,15 @@
  *  POST /tomos/:id/merge-rango           { desde, hasta } → PDF binario
  *  GET  /fojas/:id
  *  GET  /fojas/:id/imagen?version=        → WebP binario (marca de agua según rol)
+ *  GET  /fojas/:id/descarga?version=      → archivo original, sin marca (permiso de descarga)
  *  GET  /fojas/:id/dictamen
  *  POST /fojas/:id/dictamen               (JURIDICO/ENCARGADO/DIRECTOR/SUPERADMIN)
  *  GET  /fojas/:id/transcripcion
  *  POST /fojas/:id/transcripcion          (genera con el motor OCR del proyecto)
  *  PUT  /fojas/:id/transcripcion
  */
+import fs   from 'fs';
+import path from 'path';
 import { Request, Response, NextFunction } from 'express';
 import { AppError } from '../../utils/AppError';
 import { db }        from '../../db';
@@ -446,6 +449,44 @@ export async function obtenerImagen(req: Request, res: Response, next: NextFunct
       'X-Visor-Version-Servida':  resultado.version_servida,
     });
     res.send(resultado.buffer);
+  } catch (err) { next(err); }
+}
+
+/**
+ * Descarga el archivo original, tal como está guardado: sin marca de agua y con
+ * la nomenclatura del acervo (`XLI-01-04-02_02-0149.pdf`). Solo para quien tiene "Descargar documentos"; al verlo en
+ * pantalla la marca se mantiene (ver obtenerImagen).
+ */
+export async function descargarArchivo(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const user = requireUser(req);
+    await requireModuloVisor(user);
+    const fojaId = idDeParam(req, 'id');
+    const alcance = await alcanceDelVisor(user);
+    if (!alcance.puedeDescargar) throw new AppError('No tienes el permiso para descargar documentos del Visor', 403);
+    await requireFojaPermitida(alcance, fojaId);
+
+    const versionQuery = req.query.version;
+    const version = typeof versionQuery === 'string' && await campaniasService.existeCampania(versionQuery)
+      ? versionQuery
+      : undefined;
+    if (versionQuery !== undefined && !version) throw new AppError('Versión de digitalización inválida', 422);
+
+    const { rutaAbsoluta } = await imagenService.resolverImagenFoja(fojaId, version, alcance.campanias);
+    // Una inscripción se llama como dice "Archivo" en pantalla: el nombre
+    // guardado a veces trae otro volumen. Una página de libro, como esté guardada.
+    const asignacion = await inscripcionesService.asignacionDeFoja(fojaId);
+    const nombre = asignacion
+      ? `${asignacion}${path.extname(rutaAbsoluta).toLowerCase()}`
+      : path.basename(rutaAbsoluta);
+    const buffer = await fs.promises.readFile(rutaAbsoluta);
+    res.attachment(nombre); // Content-Disposition y Content-Type según la extensión
+    res.set({
+      'Cache-Control':   'private, no-store',
+      // Codificado: los encabezados no admiten acentos.
+      'X-Visor-Archivo': encodeURIComponent(nombre),
+    });
+    res.send(buffer);
   } catch (err) { next(err); }
 }
 

@@ -111,13 +111,17 @@ async function buscarImagen(fojaId: number, version?: VersionDigitalizacion, per
 }
 
 /** Resuelve `ruta_storage` (relativa, con o sin `/` inicial) a una ruta absoluta segura dentro de STORAGE_BASE. */
-function rutaAbsolutaSegura(rutaStorage: string): string {
+async function rutaAbsolutaSegura(rutaStorage: string): Promise<string> {
   const relativa = rutaStorage.startsWith('/') ? rutaStorage.slice(1) : rutaStorage;
   const absoluta = path.resolve(path.join(STORAGE_BASE, relativa));
   if (!absoluta.startsWith(path.resolve(STORAGE_BASE))) {
     throw new AppError('Ruta de imagen inválida', 500);
   }
-  if (!fs.existsSync(absoluta)) {
+  // Asíncrono: el acervo está en red y la versión síncrona detenía la API para
+  // todos mientras respondía.
+  try {
+    await fs.promises.access(absoluta);
+  } catch {
     throw new AppError('Archivo de imagen no encontrado en el servidor', 404);
   }
   return absoluta;
@@ -192,7 +196,7 @@ export interface ObtenerImagenOptions {
 
 export async function obtenerImagenProcesada(opts: ObtenerImagenOptions): Promise<ImagenProcesadaResult> {
   const imagen = await buscarImagen(opts.fojaId, opts.version, opts.permitidas ?? null);
-  const rutaAbsoluta = rutaAbsolutaSegura(imagen.ruta_storage);
+  const rutaAbsoluta = await rutaAbsolutaSegura(imagen.ruta_storage);
 
   const pdfDoc = await cargarComoPdf(rutaAbsoluta, imagen.formato);
   if (!opts.sinMarcaDeAgua) {
@@ -209,7 +213,7 @@ export async function resolverImagenFoja(
 ): Promise<ImagenFojaResuelta> {
   const imagen = await buscarImagen(fojaId, version, permitidas);
   return {
-    rutaAbsoluta: rutaAbsolutaSegura(imagen.ruta_storage),
+    rutaAbsoluta: await rutaAbsolutaSegura(imagen.ruta_storage),
     formato:      imagen.formato,
     version:      imagen.version,
   };

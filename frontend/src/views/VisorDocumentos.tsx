@@ -136,7 +136,6 @@ export const VisorDocumentos: React.FC = () => {
   const [inscripciones, setInscripciones] = useState<VisorInscripcionConTomo[]>([]);
   const [cargandoInscripciones, setCargandoInscripciones] = useState(false);
   const [inscripcionSeleccionada, setInscripcionSeleccionada] = useState<VisorInscripcionConTomo | null>(null);
-  const [inscBusquedaId, setInscBusquedaId] = useState(0);
 
   const buscarInscripcionesTab = async () => {
     if (!inscDelegacionId) return;
@@ -152,7 +151,6 @@ export const VisorDocumentos: React.FC = () => {
         limit:        Number(inscLimite),
       });
       setInscripciones(data);
-      setInscBusquedaId((n) => n + 1);
     } finally { setCargandoInscripciones(false); }
   };
 
@@ -181,7 +179,6 @@ export const VisorDocumentos: React.FC = () => {
   const [modalAbierto, setModalAbierto] = useState(false);
   const [modalItems, setModalItems] = useState<VisorModalItem[]>([]);
   const [modalIndice, setModalIndice] = useState(0);
-  const [modalCacheKey, setModalCacheKey] = useState<string | number | null>(null);
 
   const abrirDesdeLibro = (indice: number) => {
     const items: VisorModalItem[] = fojasDelLibro.map((f) => ({
@@ -189,7 +186,6 @@ export const VisorDocumentos: React.FC = () => {
     }));
     setModalItems(items);
     setModalIndice(indice);
-    setModalCacheKey(libroSeleccionado?.id ?? null);
     setModalAbierto(true);
   };
 
@@ -226,7 +222,6 @@ export const VisorDocumentos: React.FC = () => {
     if (indice < 0) return;
     setModalItems(items);
     setModalIndice(indice);
-    setModalCacheKey(`texto-${textoBusqueda}`);
     setModalAbierto(true);
   };
 
@@ -242,7 +237,6 @@ export const VisorDocumentos: React.FC = () => {
     if (indice < 0) return;
     setModalItems(items);
     setModalIndice(indice);
-    setModalCacheKey(`insc-${inscBusquedaId}`);
     setModalAbierto(true);
   };
 
@@ -348,7 +342,7 @@ export const VisorDocumentos: React.FC = () => {
         items={modalItems}
         indiceActual={modalIndice}
         onCambiarIndice={setModalIndice}
-        cacheKey={modalCacheKey}
+        fojaPorAbrir={inscripcionSeleccionada?.foja_id ?? null}
         permisos={permisos}
       />
     </div>
