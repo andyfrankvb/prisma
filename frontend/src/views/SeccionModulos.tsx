@@ -12,6 +12,7 @@ import type { UsuarioAdmin } from '../api';
 import { adminListarUsuarios } from '../api';
 import { useIsMobile } from '../hooks/useIsMobile';
 import { AlcanceVisorAdmin } from '../components/visor/AlcanceVisorAdmin';
+import { FormatoFoliosAdmin } from '../components/FormatoFoliosAdmin';
 import type { AlcanceVisor } from '../components/visor/AlcanceVisorAdmin';
 
 const BASE = import.meta.env.VITE_API_URL ?? '/api/v1';
@@ -245,7 +246,13 @@ export const SeccionModulos: React.FC = () => {
   };
 
   /** Oficinas y digitalizaciones que la persona puede revisar en el Visor. */
-  const handleAlcanceVisor = async (modulo: ModuloConEstado, cambio: Partial<AlcanceVisor>) => {
+  const handleAlcanceVisor = (modulo: ModuloConEstado, cambio: Partial<AlcanceVisor>) =>
+    guardarEnModulo(modulo, cambio, 'alcance-visor', 'No se pudo cambiar el alcance');
+
+  /** Aplica el cambio en pantalla, lo guarda y, si falla, lo revierte. */
+  const guardarEnModulo = async (
+    modulo: ModuloConEstado, cambio: Partial<ModuloConEstado>, ruta: string, mensajeError: string,
+  ) => {
     if (!selectedUser) return;
     const previos = modulos;
     const siguientes = modulos.map((m) => m.id === modulo.id ? { ...m, ...cambio } : m);
@@ -253,7 +260,7 @@ export const SeccionModulos: React.FC = () => {
     modulosCache[selectedUser.id] = siguientes;
     setToggleErrors((prev) => { const n = { ...prev }; delete n[modulo.id]; return n; });
     try {
-      await apiFetch(`/admin/usuarios/${selectedUser.id}/modulos/${modulo.id}/alcance-visor`, {
+      await apiFetch(`/admin/usuarios/${selectedUser.id}/modulos/${modulo.id}/${ruta}`, {
         method:  'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body:    JSON.stringify(cambio),
@@ -263,7 +270,7 @@ export const SeccionModulos: React.FC = () => {
       modulosCache[selectedUser.id] = previos;
       setToggleErrors((prev) => ({
         ...prev,
-        [modulo.id]: err instanceof Error ? err.message : 'No se pudo cambiar el alcance',
+        [modulo.id]: err instanceof Error ? err.message : mensajeError,
       }));
     }
   };
@@ -563,6 +570,14 @@ export const SeccionModulos: React.FC = () => {
                       <AlcanceVisorAdmin
                         alcance={{ delegaciones_permitidas: m.delegaciones_permitidas ?? null, campanias_permitidas: m.campanias_permitidas ?? null }}
                         onCambiar={(cambio) => handleAlcanceVisor(m, cambio)}
+                      />
+                    )}
+                    {m.clave === 'folios_oficios' && m.habilitado && (
+                      <FormatoFoliosAdmin
+                        formato={m.folios_formato ?? null}
+                        esDelegacion={m.unidad_tipo === 'DELEGACION'}
+                        vinculadoSid={m.vinculado_sid}
+                        onCambiar={(folios_formato) => guardarEnModulo(m, { folios_formato }, 'formato-folios', 'No se pudo cambiar el formato')}
                       />
                     )}
                     {toggleErrors[m.id] && (

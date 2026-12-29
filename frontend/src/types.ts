@@ -228,7 +228,16 @@ export interface Modulo {
   orden:         number;
 }
 
+/** Formato de folio de oficio. */
+export type FormatoFolio = 'JURIDICO' | 'DIRECTOR_JURIDICO' | 'RECURSOS_HUMANOS' | 'DELEGACION';
+
 export interface ModuloConEstado extends Modulo {
+  /** Solo de Folios de Oficios: qué folio genera; null = el de su rol de SID o, sin cuenta de SID, el de su unidad. */
+  folios_formato: FormatoFolio | null;
+  /** Tipo de la unidad de la persona. */
+  unidad_tipo: 'DIRECCION_GENERAL' | 'DIRECCION' | 'DELEGACION' | null;
+  /** Si la persona tiene cuenta de SID vinculada. */
+  vinculado_sid: boolean;
   habilitado:  boolean;
   asignado_en: string | null;
   /**
@@ -1281,56 +1290,24 @@ export interface TicketListResponse {
 
 // ── Folio de salida (Oficialía de Partes) ───────────────────────────────────
 //
-// Consecutivo del oficio de RESPUESTA (Analista Jurídico / Director Jurídico).
+// Número del oficio de RESPUESTA; se genera y se guarda en la base de SID.
 // No confundir con `Oficio.folio`, que es el número de control de ENTRADA.
 
-export type EstatusFolioSalida = 'RESERVADO' | 'ASIGNADO' | 'CANCELADO';
-export type RolFormatoFolio    = 'JURIDICO' | 'DIRECTOR_JURIDICO' | 'LEGACY';
-
+/** Folio de la respuesta. Los detalles vienen de SID; null si no se pudo consultar. */
 export interface FolioSalida {
-  id:                   number;
-  oficio_id:            number | null;
-  consecutivo:          number;
-  folio_formateado:     string;
-  rol_formato:          RolFormatoFolio;
-  anio:                 number;
-  mes_romano:           string;
-  estatus:              EstatusFolioSalida;
-  reservado_por_id:     number | null;
-  reservado_por_nombre?: string | null;
-  reservado_en:         string | null;
-  asignado_por_id:      number | null;
-  asignado_por_nombre?: string | null;
-  asignado_en:          string | null;
-  cancelado_por_id:     number | null;
-  cancelado_en:         string | null;
-  motivo_cancelacion:   string | null;
-  es_legacy:            boolean;
-  origen_sid_tabla:     string | null;
-  origen_sid_id:        number | null;
-  creado_en:            string;
+  folio_generado: string;
+  fecha_hora:     string | null;
+  destinatario:   string | null;
+  dependencia:    string | null;
+  generado_por:   string | null;
 }
 
-export interface PermisosFolioSalida {
-  puede_reservar:   boolean;
-  puede_formalizar: boolean;
-  puede_cancelar:   boolean;
-}
-
-export type EventoHistorialFolio = 'RESERVADO' | 'ASIGNADO' | 'CANCELADO' | 'MIGRADO_SID';
-
-export interface FolioSalidaHistorialEntry {
-  id:               number;
-  folio_salida_id:  number;
-  oficio_id:        number | null;
-  fecha_evento:     string;
-  evento:           EventoHistorialFolio;
-  usuario_id:       number | null;
-  usuario_nombre?:  string | null;
-  rol_usuario:      string | null;
-  estado_oficio:    string | null;
-  version_proyecto: number | null;
-  hash_documento:   string | null;
+export interface EstadoFolioSalida {
+  data:           FolioSalida | null;
+  autorizado:     boolean;
+  puede_generar:  boolean;
+  motivo_bloqueo: string | null;
+  ejemplo:        string | null;
 }
 
 // ── Visor de Documentos ──────────────────────────────────────────────────────

@@ -38,6 +38,7 @@ function getRutaModulo(
   switch (clave) {
     case 'busqueda_acervo': return '/busqueda-acervo';
     case 'busqueda_gestion': return '/busqueda-gestion';
+    case 'folios_oficios': return '/folios-oficios';
     case 'carga_reportes_estadisticos': return '/carga-reportes-estadisticos';
     case 'reportes_estadisticos': return '/reportes-estadisticos';
     case 'oficialia_partes':
@@ -117,6 +118,7 @@ const MODULO_CFG: Record<string, { icon: NombreIcono; color: string; desc: strin
   reportes_subsidios: { icon: 'grafica', color: theme.colors.primary, desc: 'Constancias y cancelaciones con subsidio por periodo y delegación' },
   busqueda_acervo: { icon: 'buscar', color: theme.colors.primary, desc: 'Consulta de folios, titulares y antecedentes registrales' },
   busqueda_gestion: { icon: 'buscar', color: theme.colors.primary, desc: 'Consulta de solicitudes, referencias y nombres de imagen' },
+  folios_oficios: { icon: 'documento', color: theme.colors.gold, desc: 'Generar el número de oficio de salida y consultar los folios emitidos' },
   carga_reportes_estadisticos: { icon: 'lista', color: theme.colors.primary, desc: 'Captura de datos fijos y manuales por período para el Generador Reportes' },
   reportes_estadisticos: { icon: 'grafica', color: theme.colors.primary, desc: 'Trece reportes institucionales con vista previa y exportación a PDF' },
   oficialia_partes:     { icon: 'descargar',  color: theme.colors.primary,     desc: 'Recepción y seguimiento de oficios oficiales' },
@@ -155,6 +157,7 @@ const CATEGORIA_POR_MODULO: Record<string, CategoriaClave> = {
   reportes_subsidios: 'direccion_reportes',
   busqueda_acervo: 'trabajo_diario',
   busqueda_gestion: 'trabajo_diario',
+  folios_oficios: 'trabajo_diario',
   reportes_estadisticos: 'direccion_reportes',
   carga_reportes_estadisticos: 'administracion',
   oficialia_partes:        'trabajo_diario',
