@@ -5,7 +5,7 @@
  *   DATABASE_URL=postgres://.../prisma \
  *   SID_DATABASE_URL=postgres://.../sid \
  *   node db/verificar-migracion-sid.mjs                 # verifica todo lo declarado
- *   node db/verificar-migracion-sid.mjs --modulo=tickets # un solo módulo
+ *   node db/verificar-migracion-sid.mjs --modulo=consultas # un solo módulo
  *   node db/verificar-migracion-sid.mjs --inventario     # qué tablas tiene SID y cuáles ya tienen migrador
  *
  * Solo LEE. No escribe en ninguna de las dos bases.
@@ -55,57 +55,6 @@ const exactos     = args.includes('--exactos');
  *                             null = informativo, nunca falla
  */
 const MODULOS = [
-  {
-    nombre: 'tickets',
-    origen: 'sid',
-    migrador: 'db/migrate-tickets-sid.mjs',
-    controles: [
-      {
-        concepto: 'tickets migrados',
-        sid: 'SELECT count(*) FROM tickets',
-        prisma: 'SELECT count(*) FROM tickets WHERE origen_id IS NOT NULL',
-        tolerancia: 0,
-        motivo: 'Todo ticket de SID debe existir en PRISMA; `origen_id` es UNIQUE, no puede duplicar.',
-      },
-      {
-        // En SID la llave es `ticket_id`, no `id`.
-        concepto: 'último id de origen alcanzado',
-        sid: 'SELECT COALESCE(max(ticket_id), 0) FROM tickets',
-        prisma: 'SELECT COALESCE(max(origen_id), 0) FROM tickets',
-        tolerancia: 0,
-        motivo: 'Si el máximo no coincide, la corrida se quedó a medias (es reanudable: vuelve a correrla).',
-      },
-      {
-        // La tabla se llama `ticket_file` en SID y `ticket_archivos` en PRISMA.
-        concepto: 'archivos adjuntos',
-        sid: 'SELECT count(*) FROM ticket_file',
-        prisma: 'SELECT count(*) FROM ticket_archivos WHERE origen_id IS NOT NULL',
-        tolerancia: 0,
-        motivo: 'Se migra el registro del adjunto. El binario no se copia: se lee de donde SID lo dejó.',
-      },
-      {
-        // SID y PRISMA son dos padrones de usuarios distintos: la identidad se
-        // resuelve por CORREO normalizado. Que un ticket viejo no case es normal
-        // (el remitente ya no existe ni en SID: ~2,428 casos). Que NINGUNO case
-        // no lo es, y es justo lo que se observó en la copia de producción:
-        // 0 de 13,760 tickets quedaron ligados a un usuario de PRISMA. Por eso
-        // esto compara contra los huérfanos reales de SID en vez de solo informar.
-        concepto: 'identidad sin resolver',
-        sid: 'SELECT count(*) FROM tickets t WHERE NOT EXISTS (SELECT 1 FROM usuarios u WHERE u.usuario_id = t.remitente_id)',
-        prisma: 'SELECT count(*) FROM tickets WHERE origen_id IS NOT NULL AND remitente_id IS NULL',
-        tolerancia: 0,
-        motivo: 'Si en PRISMA hay más sin resolver que huérfanos en SID, el cruce por correo no funcionó: '
-              + 'el histórico se ve, pero ningún ticket viejo aparece filtrando por usuario.',
-      },
-      {
-        concepto: 'nombre del remitente conservado (informativo)',
-        sid: 'SELECT count(*) FROM tickets',
-        prisma: 'SELECT count(*) FROM tickets WHERE origen_id IS NOT NULL AND remitente_legacy_nombre IS NOT NULL',
-        tolerancia: null,
-        motivo: 'La diferencia son tickets cuyo remitente ya no existía en SID: no hay nombre que rescatar.',
-      },
-    ],
-  },
   {
     nombre: 'consultas',
     origen: 'sid',
@@ -220,8 +169,8 @@ const MODULOS = [
 
 /** Tablas de SID que ya tiene cubiertas algún migrador, para el inventario. */
 const TABLAS_CUBIERTAS = new Set([
-  // Nombres como se llaman EN SID, no en PRISMA: los adjuntos son `ticket_file`
-  // allá y `ticket_archivos` acá.
+  // Nombres como se llaman EN SID, no en PRISMA. `tickets` y `ticket_file` no se
+  // migran: PRISMA los usa directo en la base de SID.
   'tickets', 'ticket_file', 'consulta_publica', 'folios', 'registros',
   'visor_pdf_index', 'sid_inscripciones_control',
 ]);

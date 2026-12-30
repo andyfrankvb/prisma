@@ -3,7 +3,7 @@
  * File: src/modules/visor_documentos/services/roles.service.ts
  *
  * Mismo patrón que el resto de PRISMA: predicados inline por handler, no
- * middleware de rol (ver esGestorDeTickets en tickets/services/ticket-api.service.ts).
+ * middleware de rol (ver puedeEditarTicketSid en tickets/services/ticket-sid.permisos.ts).
  *
  * Mapeo desde los roles ADMIN/LECTURA/DESCARGA de VISAR a los roles reales
  * de PRISMA:

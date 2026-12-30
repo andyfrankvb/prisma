@@ -93,7 +93,6 @@ export interface InAppMessage {
   evento_id?:           number;
   tramite_id?:          number;
   alerta_vigilancia_id?: number;
-  ticket_id?:           number;
   read:                 boolean;
   created_at:           Date;
 }

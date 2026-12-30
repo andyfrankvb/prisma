@@ -6,6 +6,7 @@
 import { Router } from 'express';
 import multer      from 'multer';
 import { authenticate } from '../../middleware/auth.middleware';
+import { requireModulo } from '../../middleware/modulo.middleware';
 import { ADJUNTO_MAX_BYTES, ADJUNTO_MIMES_PERMITIDOS } from './dtos/ticket.dto';
 import {
   listarTickets, crearTicket, obtenerTicket, actualizarTicket,
@@ -29,7 +30,7 @@ const upload = multer({
   },
 });
 
-router.use(authenticate);
+router.use(authenticate, requireModulo('tickets', 'Tickets'));
 
 router.get('/opciones/:catalogo', obtenerCatalogo);
 router.get('/destinatarios',      listarDestinatarios);

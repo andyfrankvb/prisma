@@ -228,15 +228,25 @@ export interface Modulo {
   orden:         number;
 }
 
+/** Qué tickets ve una persona. */
+export type AlcanceTickets = 'PROPIOS' | 'OFICINA' | 'TODOS';
+
+/** Permisos de Tickets por persona; null = según su rol de SID. */
+export interface PermisosTickets {
+  tickets_enviar:  boolean | null;
+  tickets_atender: boolean | null;
+  tickets_alcance: AlcanceTickets | null;
+}
+
 /** Formato de folio de oficio. */
 export type FormatoFolio = 'JURIDICO' | 'DIRECTOR_JURIDICO' | 'RECURSOS_HUMANOS' | 'DELEGACION';
 
-export interface ModuloConEstado extends Modulo {
+export interface ModuloConEstado extends Modulo, PermisosTickets {
   /** Solo de Folios de Oficios: qué folio genera; null = el de su rol de SID o, sin cuenta de SID, el de su unidad. */
   folios_formato: FormatoFolio | null;
   /** Tipo de la unidad de la persona. */
   unidad_tipo: 'DIRECCION_GENERAL' | 'DIRECCION' | 'DELEGACION' | null;
-  /** Si la persona tiene cuenta de SID vinculada. */
+  /** Si la persona tiene cuenta de SID vinculada (se usa en Tickets y Folios de Oficios). */
   vinculado_sid: boolean;
   habilitado:  boolean;
   asignado_en: string | null;
@@ -1125,13 +1135,13 @@ export interface AlertasConsultaResponse {
 // MAYÚSCULAS, igual convención que el resto de catálogos de PRISMA.
 
 export type TipoTicket      = 'APERTURA' | 'MODIFICACION';
-export type EstadoTicket    = 'NUEVO' | 'ABIERTO' | 'EN_PROCESO' | 'EN_ESPERA' | 'RESUELTO' | 'CERRADO';
-export type UrgenciaTicket  = 'URGENTE' | 'MEDIA' | 'BAJA' | 'INDEFINIDA';
+/** Los tres estados de la pantalla de SID; en su base no hay tickets con otro. */
+export type EstadoTicket    = 'NUEVO' | 'EN_PROCESO' | 'CERRADO';
+export type UrgenciaTicket  = 'URGENTE' | 'MEDIA' | 'BAJA';
 export type PrioridadTicket = 'ALTA' | 'MEDIA' | 'BAJA';
 export type ImpactoTicket   = 'ALTO' | 'MEDIO' | 'BAJO';
-export type CategoriaTicket =
-  | 'TRASPASO_FOLIO' | 'REPOSICION' | 'CARGA_ACTO'
-  | 'UNIFICACION_FOLIO' | 'ACTUALIZACION_IMAGEN' | 'INTEGRACION';
+/** Las categorías que usa SID: los tickets viven en su base. */
+export type CategoriaTicket = 'FOLIO' | 'ENTIDAD_RAIZ' | 'IMAGENES' | 'OTROS';
 
 /**
  * Valores que solo existen en tickets históricos migrados de SID (15 años de
@@ -1139,14 +1149,13 @@ export type CategoriaTicket =
  * pintarlos: son miles de filas reales, no ruido. Ver ticket.dto.ts en el
  * backend para el detalle completo.
  */
-export type UrgenciaTicketHistorica  = UrgenciaTicket | 'MUY_URGENTE' | 'ALTA';
+export type UrgenciaTicketHistorica  = UrgenciaTicket | 'MUY_URGENTE' | 'ALTA' | 'INDEFINIDA';
 export type PrioridadTicketHistorica = PrioridadTicket | 'URGENTE';
 export type ImpactoTicketHistorica   = ImpactoTicket | 'MUY_ALTO';
 
 export interface CategoriaTicketOpcion {
   value: CategoriaTicket;
   label: string;
-  rol_asignado: string;
 }
 
 /** Estados en los que se admite `solucion` — EN_PROCESO como avance, CERRADO como definitiva. */
@@ -1154,15 +1163,12 @@ export const ESTADOS_CON_SOLUCION_TICKET: EstadoTicket[] = ['EN_PROCESO', 'CERRA
 
 export const TIPO_TICKET_LABEL: Record<TipoTicket, string> = {
   APERTURA:     'Apertura de folio',
-  MODIFICACION: 'Modificación de datos',
+  MODIFICACION: 'Modificación de actos',
 };
 
 export const ESTADO_TICKET_LABEL: Record<EstadoTicket, string> = {
   NUEVO:      'Nuevo',
-  ABIERTO:    'Abierto',
   EN_PROCESO: 'En Proceso',
-  EN_ESPERA:  'En Espera',
-  RESUELTO:   'Resuelto',
   CERRADO:    'Cerrado',
 };
 
@@ -1170,7 +1176,7 @@ export const URGENCIA_TICKET_LABEL: Record<UrgenciaTicketHistorica, string> = {
   URGENTE:     'Urgente',
   MUY_URGENTE: 'Muy urgente',
   ALTA:        'Alta',
-  MEDIA:       'Mediana',
+  MEDIA:       'Media',
   BAJA:        'Baja',
   INDEFINIDA:  'Indefinida',
 };
@@ -1190,12 +1196,10 @@ export const IMPACTO_TICKET_LABEL: Record<ImpactoTicketHistorica, string> = {
 };
 
 export const CATEGORIAS_TICKET_OPCIONES: CategoriaTicketOpcion[] = [
-  { value: 'TRASPASO_FOLIO',       label: 'Traspaso de folio',        rol_asignado: 'Director Jurídico' },
-  { value: 'REPOSICION',           label: 'Reposición',               rol_asignado: 'Director Jurídico' },
-  { value: 'CARGA_ACTO',           label: 'Carga de acto',            rol_asignado: 'Director Jurídico' },
-  { value: 'UNIFICACION_FOLIO',    label: 'Unificación de folio',     rol_asignado: 'Mesa de Control' },
-  { value: 'ACTUALIZACION_IMAGEN', label: 'Actualización de imagen',  rol_asignado: 'Mesa de Control' },
-  { value: 'INTEGRACION',          label: 'Integración',              rol_asignado: 'Mesa de Control' },
+  { value: 'FOLIO',        label: 'Folio' },
+  { value: 'ENTIDAD_RAIZ', label: 'Entidad Raíz' },
+  { value: 'IMAGENES',     label: 'Imágenes' },
+  { value: 'OTROS',        label: 'Otros' },
 ];
 
 export interface ActorTicket {
@@ -1259,7 +1263,10 @@ export interface TicketDetalle extends Ticket {
 export interface FiltrosTicket {
   estado?:    EstadoTicket;
   categoria?: CategoriaTicket;
+  /** Folio, título, descripción, o nombre del remitente o destinatario. */
   search?:    string;
+  /** Solo los tickets dirigidos a quien consulta. */
+  asignados_a_mi?: boolean;
   page?:      number;
   limit?:     number;
 }
@@ -1269,23 +1276,24 @@ export interface CrearTicketPayload {
   descripcion:     string;
   tipo:            TipoTicket;
   urgencia:        UrgenciaTicket;
-  categoria?:      CategoriaTicket | null;
+  categoria:       CategoriaTicket;
   destinatario_id?: number | null;
 }
 
 export interface ActualizarTicketPayload {
   titulo?:          string;
   descripcion?:     string;
+  tipo?:            TipoTicket;
   estado?:          EstadoTicket;
   urgencia?:        UrgenciaTicket;
-  categoria?:       CategoriaTicket | null;
+  categoria?:       CategoriaTicket;
   destinatario_id?: number | null;
   solucion?:        string;
 }
 
 export interface TicketListResponse {
   data: Ticket[];
-  meta: { total: number; page: number; limit: number; puede_gestionar: boolean };
+  meta: { total: number; page: number; limit: number; puede_gestionar: boolean; puede_enviar: boolean };
 }
 
 // ── Folio de salida (Oficialía de Partes) ───────────────────────────────────

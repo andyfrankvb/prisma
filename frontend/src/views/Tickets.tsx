@@ -4,26 +4,28 @@
  *
  * Migrado desde SID (src/app/views/pages/tickets/tickets.component.ts,
  * backend/app/Http/Controllers/TicketController.php). Mesa de ayuda interna:
- * cualquier usuario puede crear y ver sus tickets; solo la Mesa de Control de
- * Tickets (o SUPERADMIN) puede gestionarlos — ver el permiso `puede_gestionar`
- * que calcula el backend (ticket-api.service.ts) y la nota de arquitectura ahí
- * sobre por qué los roles numéricos de SID no se replican tal cual.
+ * quién envía, quién atiende y qué tickets ve cada quien lo calcula el backend
+ * (ticket-sid.permisos.ts) y llega en `puede_enviar` y `puede_gestionar`.
  *
  * Reconstruido con el theme y los componentes base de PRISMA — sin
  * Bootstrap, jQuery, DataTables, SweetAlert, NobleUI ni Feather Icons.
  */
 
 import React, { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Icono } from '../components/Icono';
 import { TicketFormModal } from '../components/TicketFormModal';
 import { TicketDetalleModal } from '../components/TicketDetalleModal';
 import { theme } from '../theme';
 import { getTickets } from '../api';
-import { Ticket, EstadoTicket, ESTADO_TICKET_LABEL, URGENCIA_TICKET_LABEL } from '../types';
+import {
+  Ticket, EstadoTicket, CategoriaTicket,
+  ESTADO_TICKET_LABEL, URGENCIA_TICKET_LABEL, CATEGORIAS_TICKET_OPCIONES,
+} from '../types';
 
 const PAGE_SIZE = 20;
 const DEBOUNCE_MS = 300;
-const ESTADOS: EstadoTicket[] = ['NUEVO', 'ABIERTO', 'EN_PROCESO', 'EN_ESPERA', 'RESUELTO', 'CERRADO'];
+const ESTADOS: EstadoTicket[] = ['NUEVO', 'EN_PROCESO', 'CERRADO'];
 
 // ── estilos (mismo patrón que Consultas.tsx / Maquinas.tsx) ─────────
 
@@ -41,6 +43,8 @@ const inputSobreGuinda: React.CSSProperties = {
   fontSize: '0.85rem', fontFamily: theme.font.family, color: theme.colors.white,
   background: 'rgba(255,255,255,0.1)', width: '100%', boxSizing: 'border-box',
 };
+/** Las opciones heredan el blanco del selector y en Windows quedarían ilegibles. */
+const opcion: React.CSSProperties = { color: theme.colors.textPrimary, background: theme.colors.white };
 const btnPrimario: React.CSSProperties = {
   display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '9px 16px',
   borderRadius: theme.radius.sm, border: 'none', background: theme.colors.primary,
@@ -61,8 +65,8 @@ const td: React.CSSProperties = {
 
 const badgeEstado = (estado: EstadoTicket): React.CSSProperties => {
   const colores: Record<EstadoTicket, [string, string]> = {
-    NUEVO: ['#DBEAFE', '#1E40AF'], ABIERTO: ['#FEF3C7', '#92400E'], EN_PROCESO: ['#FEF9E7', '#7D6608'],
-    EN_ESPERA: ['#EDE9FE', '#5B21B6'], RESUELTO: ['#D1FAE5', '#065F46'], CERRADO: ['#E5E7EB', '#374151'],
+    NUEVO: ['#DBEAFE', '#1E40AF'], EN_PROCESO: ['#FEF9E7', '#7D6608'],
+    CERRADO: ['#E5E7EB', '#374151'],
   };
   const [bg, fg] = colores[estado] ?? ['#E5E7EB', '#374151'];
   return {
@@ -80,11 +84,18 @@ const fmtFecha = (iso: string) => {
 export const Tickets: React.FC = () => {
   const [search, setSearch] = useState('');
   const [estadoFiltro, setEstadoFiltro] = useState<EstadoTicket | ''>('');
+  const [categoriaFiltro, setCategoriaFiltro] = useState<CategoriaTicket | ''>('');
+  const [soloMios, setSoloMios] = useState(false);
   const [pagina, setPagina] = useState(1);
+  const [params, setParams] = useSearchParams();
+  const folioAviso = params.get('folio');
+  /** Aparte de `error`, que se limpia cada vez que se recarga la lista. */
+  const [errorAviso, setErrorAviso] = useState<string | null>(null);
 
   const [tickets, setTickets] = useState<Ticket[]>([]);
   const [total, setTotal] = useState(0);
   const [puedeGestionar, setPuedeGestionar] = useState(false);
+  const [puedeEnviar, setPuedeEnviar] = useState(false);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -97,6 +108,8 @@ export const Tickets: React.FC = () => {
     getTickets({
       search:    search.trim() || undefined,
       estado:    estadoFiltro || undefined,
+      categoria: categoriaFiltro || undefined,
+      asignados_a_mi: soloMios || undefined,
       page:      pagina,
       limit:     PAGE_SIZE,
     })
@@ -104,6 +117,7 @@ export const Tickets: React.FC = () => {
         setTickets(res.data);
         setTotal(res.meta.total);
         setPuedeGestionar(res.meta.puede_gestionar);
+        setPuedeEnviar(res.meta.puede_enviar);
       })
       .catch((e: Error) => setError(e.message || 'Error al cargar tickets.'))
       .finally(() => setCargando(false));
@@ -113,7 +127,24 @@ export const Tickets: React.FC = () => {
     const timer = setTimeout(cargar, DEBOUNCE_MS);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [search, estadoFiltro, pagina]);
+  }, [search, estadoFiltro, categoriaFiltro, soloMios, pagina]);
+
+  // Un aviso llega con el folio (/tickets?folio=…): se abre ese ticket.
+  useEffect(() => {
+    if (!folioAviso) return;
+    let vigente = true;
+    setErrorAviso(null);
+    getTickets({ search: folioAviso, limit: 100 })
+      .then(({ data }) => {
+        if (!vigente) return;
+        const ticket = data.find((t) => t.ticket_code === folioAviso);
+        if (ticket) setTicketSeleccionado(ticket.id);
+        else setErrorAviso(`No se encontró el ticket ${folioAviso} o ya no tienes acceso a él.`);
+      })
+      .catch((e: Error) => { if (vigente) setErrorAviso(e.message || 'No se pudo abrir el ticket.'); })
+      .finally(() => { if (vigente) setParams({}, { replace: true }); });
+    return () => { vigente = false; };
+  }, [folioAviso, setParams]);
 
   const totalPaginas = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
@@ -123,14 +154,16 @@ export const Tickets: React.FC = () => {
         <h1 style={{ margin: 0, fontSize: '1.3rem', fontWeight: 900, color: theme.colors.primaryDark, fontFamily: theme.font.family, display: 'flex', alignItems: 'center', gap: '8px' }}>
           <Icono nombre="etiqueta" size={22} color={theme.colors.primary} /> Tickets
         </h1>
-        <button style={btnPrimario} onClick={() => setFormAbierto(true)}>
-          <Icono nombre="mas" size={16} /> Nuevo ticket
-        </button>
+        {puedeEnviar && (
+          <button style={btnPrimario} onClick={() => setFormAbierto(true)}>
+            <Icono nombre="mas" size={16} /> Nuevo ticket
+          </button>
+        )}
       </div>
 
-      {error && (
-        <div role="alert" style={{ marginBottom: '12px', padding: '10px 14px', borderRadius: '8px', backgroundColor: '#FEE2E2', color: '#991B1B', fontSize: '0.82rem', cursor: 'pointer' }} onClick={() => setError(null)}>
-          {error} <span style={{ opacity: 0.7 }}>(clic para cerrar)</span>
+      {(errorAviso ?? error) && (
+        <div role="alert" style={{ marginBottom: '12px', padding: '10px 14px', borderRadius: '8px', backgroundColor: '#FEE2E2', color: '#991B1B', fontSize: '0.82rem', cursor: 'pointer' }} onClick={() => { setError(null); setErrorAviso(null); }}>
+          {errorAviso ?? error} <span style={{ opacity: 0.7 }}>(clic para cerrar)</span>
         </div>
       )}
 
@@ -139,7 +172,7 @@ export const Tickets: React.FC = () => {
           <Icono nombre="buscar" size={16} color={theme.colors.white} />
           <input
             style={inputSobreGuinda}
-            placeholder="Buscar por folio, título o descripción"
+            placeholder="Buscar por folio, título, descripción o persona"
             value={search}
             onChange={(e) => { setSearch(e.target.value); setPagina(1); }}
           />
@@ -150,9 +183,27 @@ export const Tickets: React.FC = () => {
           value={estadoFiltro}
           onChange={(e) => { setEstadoFiltro(e.target.value as EstadoTicket | ''); setPagina(1); }}
         >
-          <option value="">Todos los estados</option>
-          {ESTADOS.map((e) => <option key={e} value={e}>{ESTADO_TICKET_LABEL[e]}</option>)}
+          <option style={opcion} value="">Todos los estados</option>
+          {ESTADOS.map((e) => <option style={opcion} key={e} value={e}>{ESTADO_TICKET_LABEL[e]}</option>)}
         </select>
+
+        <select
+          style={{ ...inputSobreGuinda, width: 'auto' }}
+          aria-label="Categoría"
+          value={categoriaFiltro}
+          onChange={(e) => { setCategoriaFiltro(e.target.value as CategoriaTicket | ''); setPagina(1); }}
+        >
+          <option style={opcion} value="">Todas las categorías</option>
+          {CATEGORIAS_TICKET_OPCIONES.map((c) => <option style={opcion} key={c.value} value={c.value}>{c.label}</option>)}
+        </select>
+
+        {/* Solo quien atiende recibe tickets. */}
+        {puedeGestionar && (
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', color: theme.colors.white, fontSize: '0.85rem', fontWeight: 700, cursor: 'pointer' }}>
+            <input type="checkbox" checked={soloMios} onChange={(e) => { setSoloMios(e.target.checked); setPagina(1); }} />
+            Asignados a mí
+          </label>
+        )}
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginLeft: 'auto' }}>
           <button style={btnIcono(theme.colors.white)} disabled={pagina === 1} onClick={() => setPagina((p) => p - 1)}>

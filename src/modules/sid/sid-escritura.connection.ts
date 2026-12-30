@@ -15,26 +15,27 @@
  *   · `SID_ESCRITURA_DATABASE_URL`: la base de SID con el usuario de escritura.
  *   · `SID_ESCRITURA_ESQUEMA`: el esquema donde están las tablas de SID. Vacía es
  *     `public`; en BD_CONSULTAS, donde PRISMA y SID comparten base, es `sid`.
- *   · `<MODULO>_FUENTE=sid`: cada módulo se pasa a SID por separado y solo si
- *     se pide (por ejemplo `TICKETS_FUENTE=sid`). Tener la URL configurada no
- *     cambia nada por sí solo: desplegar el código es inofensivo, y volver
- *     atrás es quitar la variable y reiniciar.
+ *   · `SID_ESCRITURA_SOLO_LECTURA=si`: la base rechaza cualquier cambio. Es para
+ *     consultar datos reales desde un equipo de desarrollo sin riesgo de escribir.
+ *
+ * Tickets y Folios de Oficios solo existen en SID: sin esta conexión responden
+ * 503, nunca caen a tablas de PRISMA.
  */
 import knex, { Knex } from 'knex';
 import { readFileSync, existsSync } from 'fs';
 import path from 'path';
 import { AppError } from '../../utils/AppError';
 
-/** Módulos que pueden usar la base de SID con escritura. */
-export type VariableFuenteSid = 'TICKETS_FUENTE';
-
 /** Variables que lee esta conexión. */
-export type VariableSidEscritura = 'SID_ESCRITURA_DATABASE_URL' | 'SID_ESCRITURA_ESQUEMA' | VariableFuenteSid;
+export type VariableSidEscritura =
+  'SID_ESCRITURA_DATABASE_URL' | 'SID_ESCRITURA_ESQUEMA' | 'SID_ESCRITURA_SOLO_LECTURA';
 
 /** Entorno del que se leen las variables; inyectable para las pruebas. */
 export type EntornoSidEscritura = Partial<Record<VariableSidEscritura | 'NODE_ENV', string>>;
 
-const VARIABLES: readonly VariableSidEscritura[] = ['SID_ESCRITURA_DATABASE_URL', 'SID_ESCRITURA_ESQUEMA', 'TICKETS_FUENTE'];
+const VARIABLES: readonly VariableSidEscritura[] = [
+  'SID_ESCRITURA_DATABASE_URL', 'SID_ESCRITURA_ESQUEMA', 'SID_ESCRITURA_SOLO_LECTURA',
+];
 
 /** Lee las variables del entorno y, fuera de producción, completa con `.env.sid`. */
 function entornoSidEscritura(): EntornoSidEscritura {
@@ -54,7 +55,7 @@ function entornoSidEscritura(): EntornoSidEscritura {
 }
 
 /** Convierte la URL en la configuración de `pg`. */
-export function configurarSidEscritura(valor: string): Knex.PgConnectionConfig {
+export function configurarSidEscritura(valor: string, soloLectura = false): Knex.PgConnectionConfig {
   try {
     const u = new URL(valor);
     const port = Number(u.port || 5432);
@@ -67,7 +68,7 @@ export function configurarSidEscritura(valor: string): Knex.PgConnectionConfig {
       user: decodeURIComponent(u.username), password: decodeURIComponent(u.password),
       application_name: 'PRISMA-sid-escritura',
       connectionTimeoutMillis: 5000,
-      options: '-c jit=off -c statement_timeout=30000 -c lock_timeout=10000',
+      options: `-c jit=off -c statement_timeout=30000 -c lock_timeout=10000${soloLectura ? ' -c default_transaction_read_only=on' : ''}`,
     };
   } catch {
     throw new AppError('La conexión de escritura a la base de SID no está bien configurada (SID_ESCRITURA_DATABASE_URL).', 503);
@@ -86,23 +87,17 @@ export function esquemaSidEscritura(entorno: EntornoSidEscritura = entornoSidEsc
   return esquema;
 }
 
-/** Si un módulo debe usar la base de SID: lo pidió su variable y la conexión existe. */
-export function moduloUsaSid(variable: VariableFuenteSid,
-  entorno: EntornoSidEscritura = entornoSidEscritura()): boolean {
-  return entorno[variable]?.trim().toLowerCase() === 'sid'
-    && Boolean(entorno.SID_ESCRITURA_DATABASE_URL?.trim());
-}
-
 let pool: Knex | undefined;
 
 /** Pool de lectura y escritura a la base de SID. Lanza 503 si no está configurada. */
 export function conexionSidEscritura(): Knex {
   if (pool) return pool;
-  const url = entornoSidEscritura().SID_ESCRITURA_DATABASE_URL?.trim();
+  const entorno = entornoSidEscritura();
+  const url = entorno.SID_ESCRITURA_DATABASE_URL?.trim();
   if (!url) throw new AppError('No hay conexión de escritura configurada a la base de SID.', 503);
   pool = knex({
     client: 'pg',
-    connection: configurarSidEscritura(url),
+    connection: configurarSidEscritura(url, entorno.SID_ESCRITURA_SOLO_LECTURA?.trim().toLowerCase() === 'si'),
     searchPath: [esquemaSidEscritura()],
     pool: { min: 0, max: 5 },
     acquireConnectionTimeout: 10000,

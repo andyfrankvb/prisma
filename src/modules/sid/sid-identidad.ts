@@ -111,6 +111,11 @@ export class DirectorioPrisma {
     return [...this.porId.values()].filter((p) => p.nombre.toLowerCase().includes(buscado)).map((p) => numeroDePrisma(p.id));
   }
 
+  /** Números de quienes viven solo en PRISMA (o antes de vincularse) y cumplen la condición. */
+  numerosDePrismaDonde(cumple: (nombre: string) => boolean): number[] {
+    return [...this.porId.values()].filter((p) => cumple(p.nombre)).map((p) => numeroDePrisma(p.id));
+  }
+
   /** Todos los números de quienes pertenecen a una oficina, según PRISMA. */
   numerosDeOficina(oficinaId: number): number[] {
     return [...this.porId.values()].filter((p) => p.oficina?.id === oficinaId).flatMap((p) => p.numeros);
