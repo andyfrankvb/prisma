@@ -398,11 +398,12 @@ export async function notifyAlertaVigilancia(payload: {
 /**
  * Aviso de "te asignaron un ticket" — igual alcance que el legacy SID
  * (`Notificacion::create` en `TicketController@store`, solo al crear un
- * ticket con destinatario). Solo in-app, como el resto de tickets.
+ * ticket con destinatario). Solo in-app. El ticket vive en la base de SID y no
+ * hay fila en PRISMA a la cual ligarlo: el aviso guarda su folio y con él lo
+ * abre la pantalla.
  */
 export async function notifyTicket(payload: {
   recipient_id: number;
-  ticket_id:    number;
   ticket_code:  string;
   titulo:       string;
   actor_nombre: string;
@@ -410,9 +411,9 @@ export async function notifyTicket(payload: {
   await sendInApp({
     user_id:    payload.recipient_id,
     type:       'TICKET_ASIGNADO',
+    folio:      payload.ticket_code,
     title:      `Nuevo ticket: ${payload.ticket_code}`,
     body:       `${payload.actor_nombre} te asignó el ticket "${payload.titulo}".`,
-    ticket_id:  payload.ticket_id,
     read:       false,
     created_at: new Date(),
   }).catch((err) =>

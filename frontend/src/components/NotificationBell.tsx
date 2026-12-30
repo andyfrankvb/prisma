@@ -5,8 +5,9 @@
  */
 
 import React, { useState, useRef, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { theme } from '../theme';
-import { useNotifications } from '../hooks/useNotifications';
+import { useNotifications, type InAppNotification } from '../hooks/useNotifications';
 
 /**
  * Íconos de línea, del mismo trazo que la campana. Sustituyen a los emoticones:
@@ -50,6 +51,7 @@ const EVENT_ICON: Record<string, React.ReactNode> = {
   TRAMITE_DEVUELTO_DELEGADO:   REGRESA_I,
   TRAMITE_DEVUELTO_JURIDICO:   REGRESA_D,
   TRAMITE_NUEVO_COMENTARIO:    GLOBO,
+  TICKET_ASIGNADO:             PERSONA,
 };
 
 const EVENT_COLOR: Record<string, string> = {
@@ -69,10 +71,25 @@ const EVENT_COLOR: Record<string, string> = {
   TRAMITE_NUEVO_COMENTARIO:    theme.colors.primary,
 };
 
+/** Pantalla que abre el aviso; null si solo se marca como leído. */
+const destinoDe = (n: InAppNotification): string | null => {
+  if (n.event !== 'TICKET_ASIGNADO') return null;
+  return n.folio ? `/tickets?folio=${encodeURIComponent(n.folio)}` : '/tickets';
+};
+
 export const NotificationBell: React.FC = () => {
+  const navigate = useNavigate();
   const { notifications, unreadCount, connected, markAllRead, markRead } = useNotifications();
   const [open, setOpen] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
+
+  const abrirAviso = (n: InAppNotification) => {
+    markRead(n.notif_id);
+    const destino = destinoDe(n);
+    if (!destino) return;
+    setOpen(false);
+    navigate(destino);
+  };
 
   // Close on outside click
   useEffect(() => {
@@ -220,7 +237,7 @@ export const NotificationBell: React.FC = () => {
             notifications.map((n) => (
               <div
                 key={n.notif_id}
-                onClick={() => markRead(n.notif_id)}
+                onClick={() => abrirAviso(n)}
                 style={{
                   padding:         '12px 16px',
                   borderBottom:    `1px solid ${theme.colors.border}`,

@@ -6,7 +6,7 @@
  * (tickets.component.ts: `openNewModal` + `saveTicket`), sin el estado
  * inicial "nuevo" deshabilitado como campo (aquí el backend siempre crea en
  * NUEVO — no es una decisión del formulario) y sin el forzado de oficina
- * (lo resuelve el backend: ver `resolverDestino` en ticket-api.service.ts).
+ * (lo resuelve el backend: ver `resolverDestino` en ticket-sid.service.ts).
  */
 
 import React, { useEffect, useState } from 'react';
@@ -14,16 +14,14 @@ import { Modal } from './Modal';
 import { theme } from '../theme';
 import { useDialogo } from '../context/DialogoContext';
 import { crearTicket, getTicketDestinatarios } from '../api';
+import { ADJUNTO_TICKET_ACCEPT, errorDeAdjuntoTicket } from '../utils/adjuntoTicket';
 import {
   CrearTicketPayload, TipoTicket, UrgenciaTicket, CategoriaTicket,
   TIPO_TICKET_LABEL, URGENCIA_TICKET_LABEL, CATEGORIAS_TICKET_OPCIONES,
 } from '../types';
 
 const TIPOS: TipoTicket[] = ['APERTURA', 'MODIFICACION'];
-const URGENCIAS: UrgenciaTicket[] = ['URGENTE', 'MEDIA', 'BAJA', 'INDEFINIDA'];
-
-const ADJUNTO_MAX_BYTES = 5 * 1024 * 1024;
-const ADJUNTO_EXT = ['.jpg', '.jpeg', '.png', '.pdf', '.doc', '.docx'];
+const URGENCIAS: UrgenciaTicket[] = ['URGENTE', 'MEDIA', 'BAJA'];
 
 interface Props {
   open:      boolean;
@@ -77,25 +75,15 @@ export const TicketFormModal: React.FC<Props> = ({ open, onClose, onCreado }) =>
   }, [open]);
 
   const onFile = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setErrorArchivo(null);
     const file = e.target.files?.[0];
-    if (!file) return;
-    if (file.size > ADJUNTO_MAX_BYTES) {
-      setErrorArchivo('El archivo supera el máximo permitido de 5 MB.');
-      e.target.value = '';
-      return;
-    }
-    const ext = file.name.toLowerCase().slice(file.name.lastIndexOf('.'));
-    if (!ADJUNTO_EXT.includes(ext)) {
-      setErrorArchivo('Tipo de archivo no permitido. Solo: JPG, PNG, PDF, DOC, DOCX.');
-      e.target.value = '';
-      return;
-    }
-    setArchivos([file]);
+    const motivo = file ? errorDeAdjuntoTicket(file) : null;
+    setErrorArchivo(motivo);
+    setArchivos(file && !motivo ? [file] : []);
+    if (motivo) e.target.value = '';
   };
 
   const guardar = async () => {
-    if (!form.titulo.trim() || !form.descripcion.trim() || !form.tipo || !form.urgencia) {
+    if (!form.titulo.trim() || !form.descripcion.trim() || !form.tipo || !form.urgencia || !form.categoria) {
       setError('Completa los campos obligatorios.');
       return;
     }
@@ -107,7 +95,7 @@ export const TicketFormModal: React.FC<Props> = ({ open, onClose, onCreado }) =>
         descripcion: form.descripcion.trim(),
         tipo:        form.tipo as TipoTicket,
         urgencia:    form.urgencia as UrgenciaTicket,
-        categoria:   form.categoria || null,
+        categoria:   form.categoria,
         destinatario_id: form.destinatario_id === '' ? null : Number(form.destinatario_id),
       };
       await crearTicket(payload, archivos);
@@ -154,10 +142,10 @@ export const TicketFormModal: React.FC<Props> = ({ open, onClose, onCreado }) =>
         ))}
       </div>
 
-      {campo('Categoría', (
+      {campo('Categoría *', (
         <select style={input} value={form.categoria} onChange={(e) => setForm((f) => ({ ...f, categoria: e.target.value as CategoriaTicket }))}>
-          <option value="">Sin categoría</option>
-          {CATEGORIAS_TICKET_OPCIONES.map((c) => <option key={c.value} value={c.value}>{c.label} ({c.rol_asignado})</option>)}
+          <option value="">Seleccione</option>
+          {CATEGORIAS_TICKET_OPCIONES.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
         </select>
       ))}
 
@@ -170,7 +158,7 @@ export const TicketFormModal: React.FC<Props> = ({ open, onClose, onCreado }) =>
 
       {campo('Adjunto (opcional, máx. 5 MB)', (
         <>
-          <input type="file" onChange={onFile} accept={ADJUNTO_EXT.join(',')} />
+          <input type="file" onChange={onFile} accept={ADJUNTO_TICKET_ACCEPT} />
           {errorArchivo && <div style={{ color: '#991B1B', fontSize: '0.78rem', marginTop: '4px' }}>{errorArchivo}</div>}
         </>
       ))}

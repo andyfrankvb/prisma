@@ -6,7 +6,7 @@
  * + `saveTicket`), fusionados en un solo modal con dos pestañas (Detalle /
  * Historial) — la edición vive dentro de "Detalle", visible solo si
  * `puedeGestionar` es true (Mesa de Control de Tickets o SUPERADMIN; lo
- * calcula el backend, ver `esGestorDeTickets` en ticket-api.service.ts).
+ * calcula el backend, ver `puedeEditarTicketSid` en ticket-sid.permisos.ts).
  *
  * A diferencia del legacy, el permiso de edición también se aplica en el
  * servidor (SID solo lo bloqueaba en el modal de Angular) — este modal
@@ -20,21 +20,22 @@ import { Icono } from './Icono';
 import { theme } from '../theme';
 import { useDialogo } from '../context/DialogoContext';
 import { getTicketById, actualizarTicket, getTicketDestinatarios, descargarArchivoTicket } from '../api';
+import { ADJUNTO_TICKET_ACCEPT, errorDeAdjuntoTicket } from '../utils/adjuntoTicket';
 import {
   TicketDetalle, EstadoTicket, UrgenciaTicket, UrgenciaTicketHistorica,
-  CategoriaTicket, CambioCampoTicket,
+  CategoriaTicket, CambioCampoTicket, TipoTicket, ActualizarTicketPayload,
   ESTADOS_CON_SOLUCION_TICKET, ESTADO_TICKET_LABEL, URGENCIA_TICKET_LABEL,
   TIPO_TICKET_LABEL, CATEGORIAS_TICKET_OPCIONES,
 } from '../types';
 
-const ESTADOS: EstadoTicket[] = ['NUEVO', 'ABIERTO', 'EN_PROCESO', 'EN_ESPERA', 'RESUELTO', 'CERRADO'];
-const URGENCIAS: UrgenciaTicket[] = ['URGENTE', 'MEDIA', 'BAJA', 'INDEFINIDA'];
+const ESTADOS: EstadoTicket[] = ['NUEVO', 'EN_PROCESO', 'CERRADO'];
+const URGENCIAS: UrgenciaTicket[] = ['URGENTE', 'MEDIA', 'BAJA'];
+
+const TIPOS: TipoTicket[] = ['APERTURA', 'MODIFICACION'];
 
 /**
- * Los tickets heredados del SID traen urgencias que ya no se ofrecen
- * (`ALTA`, `MUY_URGENTE`). Se conservan para no falsear el historial, pero
- * al editar hay que reclasificarlas a una vigente: el contrato de la API
- * (`ActualizarTicketPayload`) solo acepta las cuatro actuales.
+ * Los tickets viejos de SID traen urgencias que ya no se ofrecen (`ALTA`,
+ * `MUY_URGENTE`). Se conservan al guardar mientras no se elija otra.
  */
 const esUrgenciaVigente = (u: UrgenciaTicketHistorica): u is UrgenciaTicket =>
   (URGENCIAS as UrgenciaTicketHistorica[]).includes(u);
@@ -78,10 +79,7 @@ const tabBtn = (activo: boolean): React.CSSProperties => ({
 const badgeEstado = (estado: EstadoTicket): React.CSSProperties => {
   const colores: Record<EstadoTicket, [string, string]> = {
     NUEVO:      ['#DBEAFE', '#1E40AF'],
-    ABIERTO:    ['#FEF3C7', '#92400E'],
     EN_PROCESO: ['#FEF9E7', '#7D6608'],
-    EN_ESPERA:  ['#EDE9FE', '#5B21B6'],
-    RESUELTO:   ['#D1FAE5', '#065F46'],
     CERRADO:    ['#E5E7EB', '#374151'],
   };
   const [bg, fg] = colores[estado] ?? ['#E5E7EB', '#374151'];
@@ -108,22 +106,24 @@ export const TicketDetalleModal: React.FC<Props> = ({ ticketId, open, onClose, p
   const [destinatarios, setDestinatarios] = useState<{ id: number; nombre: string }[]>([]);
 
   const [form, setForm] = useState({
-    titulo: '', descripcion: '', estado: 'NUEVO' as EstadoTicket, urgencia: 'MEDIA' as UrgenciaTicketHistorica,
+    titulo: '', descripcion: '', tipo: '' as TipoTicket | '', estado: 'NUEVO' as EstadoTicket, urgencia: 'MEDIA' as UrgenciaTicketHistorica,
     categoria: '' as CategoriaTicket | '', destinatario_id: '' as number | '', solucion: '',
   });
   const [archivos, setArchivos] = useState<File[]>([]);
+  const [errorArchivo, setErrorArchivo] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open || !ticketId) return;
     setTab('detalle');
     setError(null);
     setArchivos([]);
+    setErrorArchivo(null);
     setCargando(true);
     getTicketById(ticketId)
       .then((r) => {
         setTicket(r.data);
         setForm({
-          titulo: r.data.titulo, descripcion: r.data.descripcion, estado: r.data.estado,
+          titulo: r.data.titulo, descripcion: r.data.descripcion, tipo: r.data.tipo ?? '', estado: r.data.estado,
           urgencia: r.data.urgencia, categoria: r.data.categoria ?? '',
           destinatario_id: r.data.destinatario_id ?? '', solucion: r.data.solucion ?? '',
         });
@@ -136,9 +136,17 @@ export const TicketDetalleModal: React.FC<Props> = ({ ticketId, open, onClose, p
     }
   }, [open, ticketId, puedeGestionar]);
 
-  const bloqueado = !ticket || ['CERRADO', 'RESUELTO'].includes(ticket.estado);
+  const bloqueado = !ticket || ticket.estado === 'CERRADO';
   const editable  = puedeGestionar && !bloqueado;
   const requiereSolucion = ESTADOS_CON_SOLUCION_TICKET.includes(form.estado);
+
+  const onFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    const motivo = file ? errorDeAdjuntoTicket(file) : null;
+    setErrorArchivo(motivo);
+    setArchivos(file && !motivo ? [file] : []);
+    if (motivo) e.target.value = '';
+  };
 
   const guardar = async () => {
     if (!ticket) return;
@@ -146,24 +154,30 @@ export const TicketDetalleModal: React.FC<Props> = ({ ticketId, open, onClose, p
       setError('Debes capturar la solución (mínimo 5 caracteres) para cerrar el ticket.');
       return;
     }
-    const urgencia = form.urgencia;
-    if (!esUrgenciaVigente(urgencia)) {
-      setError(`Este ticket tiene la urgencia «${URGENCIA_TICKET_LABEL[urgencia]}», del sistema anterior. `
-             + 'Elige una de las urgencias vigentes para poder guardarlo.');
+    const titulo = form.titulo.trim();
+    const descripcion = form.descripcion.trim();
+    const solucion = form.solucion.trim();
+    // Solo se envía lo que cambió: el historial de SID queda con la acción correcta y
+    // los valores de tickets viejos, que esta pantalla no ofrece, no se alteran.
+    const cambios: ActualizarTicketPayload = {
+      ...(titulo !== ticket.titulo.trim() ? { titulo } : {}),
+      ...(descripcion !== ticket.descripcion.trim() ? { descripcion } : {}),
+      ...(form.tipo && form.tipo !== ticket.tipo ? { tipo: form.tipo } : {}),
+      ...(form.estado !== ticket.estado ? { estado: form.estado } : {}),
+      ...(form.urgencia !== ticket.urgencia && esUrgenciaVigente(form.urgencia) ? { urgencia: form.urgencia } : {}),
+      ...(form.categoria && form.categoria !== ticket.categoria ? { categoria: form.categoria } : {}),
+      ...(form.destinatario_id !== (ticket.destinatario_id ?? '')
+        ? { destinatario_id: form.destinatario_id === '' ? null : form.destinatario_id } : {}),
+      ...(requiereSolucion && solucion !== (ticket.solucion ?? '').trim() ? { solucion } : {}),
+    };
+    if (Object.keys(cambios).length === 0 && archivos.length === 0) {
+      setError('No hay cambios por guardar.');
       return;
     }
     setGuardando(true);
     setError(null);
     try {
-      await actualizarTicket(ticket.id, {
-        titulo:      form.titulo.trim(),
-        descripcion: form.descripcion.trim(),
-        estado:      form.estado,
-        urgencia,
-        categoria:   form.categoria || null,
-        destinatario_id: form.destinatario_id === '' ? null : Number(form.destinatario_id),
-        ...(requiereSolucion ? { solucion: form.solucion.trim() } : {}),
-      }, archivos);
+      await actualizarTicket(ticket.id, cambios, archivos);
       await dialogo.avisar({ mensaje: 'Ticket actualizado correctamente.' });
       onActualizado();
       onClose();
@@ -188,14 +202,17 @@ export const TicketDetalleModal: React.FC<Props> = ({ ticketId, open, onClose, p
     }
   };
 
+  // Al editar va junto a los botones: arriba quedaría fuera de la vista.
+  const avisoError = error && (
+    <div role="alert" style={{ margin: '12px 0', padding: '10px 14px', borderRadius: '8px', backgroundColor: '#FEE2E2', color: '#991B1B', fontSize: '0.82rem' }}>
+      {error}
+    </div>
+  );
+
   return (
     <Modal open={open} title={ticket ? `Ticket ${ticket.ticket_code}` : 'Ticket'} onClose={onClose} width={620}>
       {cargando && <div style={{ color: theme.colors.textSecondary }}>Cargando…</div>}
-      {error && (
-        <div style={{ marginBottom: '12px', padding: '10px 14px', borderRadius: '8px', backgroundColor: '#FEE2E2', color: '#991B1B', fontSize: '0.82rem' }}>
-          {error}
-        </div>
-      )}
+      {!editable && avisoError}
 
       {ticket && (
         <>
@@ -220,7 +237,7 @@ export const TicketDetalleModal: React.FC<Props> = ({ ticketId, open, onClose, p
                 {ticket.categoria_legacy && (
                   <>
                     <div style={{ fontWeight: 700, color: theme.colors.textSecondary }}>Categoría (SID):</div>
-                    <div title="Categoría original de SID — no tiene equivalente en el catálogo nuevo.">{ticket.categoria_legacy}</div>
+                    <div title="Categoría de un ticket viejo; ya no está en el catálogo.">{ticket.categoria_legacy}</div>
                   </>
                 )}
                 <div style={{ fontWeight: 700, color: theme.colors.textSecondary }}>Creado:</div>
@@ -260,15 +277,25 @@ export const TicketDetalleModal: React.FC<Props> = ({ ticketId, open, onClose, p
                       </select>
                     ))}
                   </div>
+                  {campo('Tipo', (
+                    <select style={input} value={form.tipo} onChange={(e) => setForm((f) => ({ ...f, tipo: e.target.value as TipoTicket }))}>
+                      {!ticket.tipo && <option value="">Sin especificar</option>}
+                      {TIPOS.map((t) => <option key={t} value={t}>{TIPO_TICKET_LABEL[t]}</option>)}
+                    </select>
+                  ))}
                   {campo('Categoría', (
                     <select style={input} value={form.categoria} onChange={(e) => setForm((f) => ({ ...f, categoria: e.target.value as CategoriaTicket }))}>
-                      <option value="">Sin categoría</option>
+                      {!ticket.categoria && <option value="">{ticket.categoria_legacy ?? 'Sin categoría'}</option>}
                       {CATEGORIAS_TICKET_OPCIONES.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
                     </select>
                   ))}
                   {campo('Destinatario', (
                     <select style={input} value={form.destinatario_id} onChange={(e) => setForm((f) => ({ ...f, destinatario_id: e.target.value ? Number(e.target.value) : '' }))}>
-                      <option value="">Sin asignar</option>
+                      {/* Quien ya lo tiene puede no estar en la lista: uno mismo, o alguien sin cuenta en PRISMA. */}
+                      <option value="">{ticket.destinatario_id === null ? ticket.destinatario_nombre ?? 'Sin asignar' : 'Sin asignar'}</option>
+                      {ticket.destinatario_id !== null && !destinatarios.some((d) => d.id === ticket.destinatario_id) && (
+                        <option value={ticket.destinatario_id}>{ticket.destinatario_nombre}</option>
+                      )}
                       {destinatarios.map((d) => <option key={d.id} value={d.id}>{d.nombre}</option>)}
                     </select>
                   ))}
@@ -276,8 +303,11 @@ export const TicketDetalleModal: React.FC<Props> = ({ ticketId, open, onClose, p
                     <textarea style={{ ...input, minHeight: 70, resize: 'vertical' }} value={form.solucion}
                       onChange={(e) => setForm((f) => ({ ...f, solucion: e.target.value }))} />
                   ))}
-                  {campo('Adjuntar archivo (opcional)', (
-                    <input type="file" onChange={(e) => setArchivos(e.target.files?.[0] ? [e.target.files[0]] : [])} />
+                  {campo('Adjuntar archivo (opcional, máx. 5 MB)', (
+                    <>
+                      <input type="file" onChange={onFile} accept={ADJUNTO_TICKET_ACCEPT} />
+                      {errorArchivo && <div role="alert" style={{ color: '#991B1B', fontSize: '0.78rem', marginTop: '4px' }}>{errorArchivo}</div>}
+                    </>
                   ))}
                 </>
               ) : (
@@ -289,7 +319,7 @@ export const TicketDetalleModal: React.FC<Props> = ({ ticketId, open, onClose, p
                     </div>
                   )}
                   {bloqueado && puedeGestionar && (
-                    <div style={{ marginTop: '10px', fontStyle: 'italic' }}>Este ticket está cerrado/resuelto y ya no admite cambios.</div>
+                    <div style={{ marginTop: '10px', fontStyle: 'italic' }}>Este ticket está cerrado y ya no admite cambios.</div>
                   )}
                 </div>
               )}
@@ -313,6 +343,7 @@ export const TicketDetalleModal: React.FC<Props> = ({ ticketId, open, onClose, p
                 </div>
               )}
 
+              {editable && avisoError}
               {editable && (
                 <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end', marginTop: '18px' }}>
                   <button style={{ ...btnPrimario, background: theme.colors.charcoal }} onClick={onClose} type="button">Cerrar</button>

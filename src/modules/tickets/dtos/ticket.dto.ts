@@ -10,31 +10,25 @@
  */
 
 export type TipoTicket      = 'APERTURA' | 'MODIFICACION';
-export type EstadoTicket    = 'NUEVO' | 'ABIERTO' | 'EN_PROCESO' | 'EN_ESPERA' | 'RESUELTO' | 'CERRADO';
-export type UrgenciaTicket  = 'URGENTE' | 'MEDIA' | 'BAJA' | 'INDEFINIDA';
+/** Los tres estados de la pantalla de SID; en su base no hay tickets con otro. */
+export type EstadoTicket    = 'NUEVO' | 'EN_PROCESO' | 'CERRADO';
+export type UrgenciaTicket  = 'URGENTE' | 'MEDIA' | 'BAJA';
 export type PrioridadTicket = 'ALTA' | 'MEDIA' | 'BAJA';
 export type ImpactoTicket   = 'ALTO' | 'MEDIO' | 'BAJO';
-export type CategoriaTicket =
-  | 'TRASPASO_FOLIO' | 'REPOSICION' | 'CARGA_ACTO'
-  | 'UNIFICACION_FOLIO' | 'ACTUALIZACION_IMAGEN' | 'INTEGRACION';
+/** Las categorías que usa la pantalla de SID (sus `/tickets/opciones/categorias` nunca se usaron). */
+export type CategoriaTicket = 'FOLIO' | 'ENTIDAD_RAIZ' | 'IMAGENES' | 'OTROS';
 
 /**
- * Valores que solo existen en los 13,760 tickets históricos migrados de SID
- * (db/migrate-tickets-sid.mjs) — 15 años de captura libre incluyen urgencias/
- * prioridades/impactos que el catálogo estático actual
- * (`/tickets/opciones/*`, estos mismos 4/3/3 valores de arriba) nunca ofreció.
- * Se admiten para no romper la lectura de datos reales, pero un ticket
- * NUEVO nunca los recibe: los validadores de creación/edición
- * (tickets.controller.ts) siguen exigiendo solo los valores "vivos" de
- * arriba, vía URGENCIAS_TICKET/PRIORIDADES_TICKET/IMPACTOS_TICKET.
+ * Valores que solo tienen los tickets viejos de SID (captura libre desde 2011).
+ * Se admiten al leer; un ticket nuevo nunca los recibe.
  */
-export type UrgenciaTicketHistorica  = UrgenciaTicket | 'MUY_URGENTE' | 'ALTA';
+export type UrgenciaTicketHistorica  = UrgenciaTicket | 'MUY_URGENTE' | 'ALTA' | 'INDEFINIDA';
 export type PrioridadTicketHistorica = PrioridadTicket | 'URGENTE';
 export type ImpactoTicketHistorica   = ImpactoTicket | 'MUY_ALTO';
 
 export const TIPOS_TICKET: TipoTicket[] = ['APERTURA', 'MODIFICACION'];
-export const ESTADOS_TICKET: EstadoTicket[] = ['NUEVO', 'ABIERTO', 'EN_PROCESO', 'EN_ESPERA', 'RESUELTO', 'CERRADO'];
-export const URGENCIAS_TICKET: UrgenciaTicket[] = ['URGENTE', 'MEDIA', 'BAJA', 'INDEFINIDA'];
+export const ESTADOS_TICKET: EstadoTicket[] = ['NUEVO', 'EN_PROCESO', 'CERRADO'];
+export const URGENCIAS_TICKET: UrgenciaTicket[] = ['URGENTE', 'MEDIA', 'BAJA'];
 export const PRIORIDADES_TICKET: PrioridadTicket[] = ['ALTA', 'MEDIA', 'BAJA'];
 export const IMPACTOS_TICKET: ImpactoTicket[] = ['ALTO', 'MEDIO', 'BAJO'];
 
@@ -44,16 +38,13 @@ export const ESTADOS_CON_SOLUCION: EstadoTicket[] = ['EN_PROCESO', 'CERRADO'];
 export interface CategoriaTicketOpcion {
   value: CategoriaTicket;
   label: string;
-  rol_asignado: string;
 }
 
 export const CATEGORIAS_TICKET: CategoriaTicketOpcion[] = [
-  { value: 'TRASPASO_FOLIO',       label: 'Traspaso de folio',        rol_asignado: 'Director Jurídico' },
-  { value: 'REPOSICION',           label: 'Reposición',               rol_asignado: 'Director Jurídico' },
-  { value: 'CARGA_ACTO',           label: 'Carga de acto',            rol_asignado: 'Director Jurídico' },
-  { value: 'UNIFICACION_FOLIO',    label: 'Unificación de folio',     rol_asignado: 'Mesa de Control' },
-  { value: 'ACTUALIZACION_IMAGEN', label: 'Actualización de imagen',  rol_asignado: 'Mesa de Control' },
-  { value: 'INTEGRACION',          label: 'Integración',              rol_asignado: 'Mesa de Control' },
+  { value: 'FOLIO',        label: 'Folio' },
+  { value: 'ENTIDAD_RAIZ', label: 'Entidad Raíz' },
+  { value: 'IMAGENES',     label: 'Imágenes' },
+  { value: 'OTROS',        label: 'Otros' },
 ];
 
 /** Extensiones/mimetypes admitidos para adjuntos — regla del backend legacy (Laravel `mimes:jpg,jpeg,png,pdf,doc,docx|max:5120`). */
@@ -98,17 +89,9 @@ export interface AdjuntoTicket {
 }
 
 /**
- * Un ticket tal como se lista. `remitente_unidad_id`/`remitente_unidad_nombre`
- * son la unidad de quien lo abrió (derivada por JOIN, no una columna propia
- * de `tickets`) — mismo dato que SID exponía como `oficina`/`oficina_id`,
- * renombrado aquí para no dar a entender que es la unidad "dueña" del ticket.
- *
- * `remitente_id`/`destinatario_id` son nullable, y `remitente_nombre`/
- * `destinatario_nombre` caen a `*_legacy_nombre` cuando lo son: varios de
- * los 13,760 tickets históricos de SID pertenecen a personas que todavía no
- * tienen cuenta en PRISMA (ver 2026-09-20_tickets.sql). `remitente_nombre`
- * nunca es null — el service ya resuelve el fallback — pero la unidad del
- * remitente sí puede faltar si no hay cuenta que la traiga.
+ * Un ticket tal como se lista. `remitente_unidad_*` es la oficina de SID de
+ * quien lo abrió. `remitente_id`/`destinatario_id` son ids de PRISMA y salen en
+ * null si esa persona no está vinculada; su nombre se muestra igual.
  */
 export interface Ticket {
   id:                      number;
@@ -121,7 +104,7 @@ export interface Ticket {
   prioridad:               PrioridadTicketHistorica | null;
   impacto:                 ImpactoTicketHistorica | null;
   categoria:               CategoriaTicket | null;
-  /** Categoría original de SID cuando no tiene equivalente en el catálogo nuevo (ver migración de ajustes). */
+  /** Categoría de un ticket viejo de SID que ya no está en el catálogo ("Acuerdo", "1"…). */
   categoria_legacy:        string | null;
   remitente_id:            number | null;
   remitente_nombre:        string;
@@ -144,7 +127,10 @@ export interface TicketDetalle extends Ticket {
 export interface FiltrosTicket {
   estado?:    EstadoTicket;
   categoria?: CategoriaTicket;
+  /** Folio, título, descripción, o nombre del remitente o destinatario. */
   search?:    string;
+  /** Solo los tickets dirigidos a quien consulta. */
+  asignados_a_mi?: boolean;
   page?:      number;
   limit?:     number;
 }
@@ -154,23 +140,24 @@ export interface CrearTicketPayload {
   descripcion:     string;
   tipo:            TipoTicket;
   urgencia:        UrgenciaTicket;
-  categoria?:      CategoriaTicket | null;
+  categoria:       CategoriaTicket;
   destinatario_id?: number | null;
 }
 
 export interface ActualizarTicketPayload {
   titulo?:          string;
   descripcion?:     string;
+  tipo?:            TipoTicket;
   estado?:          EstadoTicket;
   urgencia?:        UrgenciaTicket;
-  categoria?:       CategoriaTicket | null;
+  categoria?:       CategoriaTicket;
   destinatario_id?: number | null;
   solucion?:        string;
 }
 
 export interface TicketListResponse {
   data: Ticket[];
-  meta: { total: number; page: number; limit: number; puede_gestionar: boolean };
+  meta: { total: number; page: number; limit: number; puede_gestionar: boolean; puede_enviar: boolean };
 }
 
 export interface TicketDetalleResponse {

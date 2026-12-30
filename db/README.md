@@ -64,7 +64,7 @@ cuando encuentra una discrepancia, así que sirve igual a mano o en una tubería
 | Modo | Para qué |
 |---|---|
 | *(sin argumentos)* | Corre todos los controles declarados |
-| `--modulo=tickets` | Un solo módulo |
+| `--modulo=consultas` | Un solo módulo |
 | `--inventario` | Lista las tablas de SID y marca cuáles ya tienen migrador |
 | `--exactos` | En el inventario, cuenta de verdad en vez de estimar |
 

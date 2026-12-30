@@ -15,9 +15,10 @@
 import { Request, Response, NextFunction } from 'express';
 import bcrypt    from 'bcrypt';
 import { db }    from '../../db';
+import { ALCANCES_TICKETS, type PermisosTickets } from '../tickets/services/ticket-sid.permisos';
+import { FORMATOS_FOLIO } from '../folios_oficios/folios-oficios.types';
 import { AppError } from '../../utils/AppError';
 import { generarPasswordTemporal } from '../../utils/passwordTemporal';
-import { FORMATOS_FOLIO } from '../folios_oficios/folios-oficios.types';
 
 type RolUsuario = 'OFICIAL' | 'ENCARGADO' | 'JURIDICO' | 'SECRETARIA' | 'DIRECTOR' | 'SUPERADMIN' | 'OPERATIVO' | 'PARTICULAR';
 
@@ -430,6 +431,10 @@ export async function listarModulosUsuario(
         'um.delegaciones_permitidas',
         'um.campanias_permitidas',
         db.raw('coalesce(um.filtrar_digitalizacion, false) AS filtrar_digitalizacion'),
+        // Permisos de Tickets (null = según su rol de SID) y si tiene cuenta de SID
+        // vinculada: sin ella vive solo en PRISMA y null es lo predeterminado
+        // (envía y ve los suyos).
+        'um.tickets_enviar', 'um.tickets_atender', 'um.tickets_alcance',
         // Folios de Oficios: formato elegido (null = el de su rol de SID o, sin
         // cuenta de SID, el de su unidad), y lo que hace falta para explicarlo.
         'um.folios_formato',
@@ -559,6 +564,49 @@ export async function cambiarAlcanceVisor(req: Request, res: Response, next: Nex
       .where({ usuario_id: usuarioId, modulo_id: moduloId })
       .update(cambios)
       .returning(['delegaciones_permitidas', 'campanias_permitidas']);
+
+    res.json({ data: { usuario_id: usuarioId, modulo_id: moduloId, ...fila } });
+  } catch (err) { next(err); }
+}
+
+// ── PATCH /admin/usuarios/:id/modulos/:moduloId/permisos-tickets ──────────────
+
+/**
+ * Permisos de Tickets de una persona. Se puede mandar uno o varios; `null` lo
+ * regresa a la regla de su rol de SID (ver `ticket-sid.permisos.ts`).
+ */
+export async function cambiarPermisosTickets(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const usuarioId = parseInt(req.params.id, 10);
+    const moduloId  = parseInt(req.params.moduloId, 10);
+    const cuerpo: Record<string, unknown> = req.body ?? {};
+
+    const cambios: Partial<PermisosTickets> = {};
+    for (const campo of ['tickets_enviar', 'tickets_atender'] as const) {
+      if (!(campo in cuerpo)) continue;
+      const valor = cuerpo[campo];
+      if (typeof valor === 'boolean') cambios[campo] = valor;
+      else if (valor === null) cambios[campo] = null;
+      else throw new AppError(`${campo} debe ser verdadero, falso o null`, 422);
+    }
+    if ('tickets_alcance' in cuerpo) {
+      const valor = cuerpo.tickets_alcance;
+      const alcance = ALCANCES_TICKETS.find((a) => a === valor) ?? null;
+      if (valor !== null && alcance === null) throw new AppError('tickets_alcance debe ser PROPIOS, OFICINA, TODOS o null', 422);
+      cambios.tickets_alcance = alcance;
+    }
+    if (!Object.keys(cambios).length) throw new AppError('Nada que cambiar', 422);
+
+    const asignacion = await db('usuario_modulos as um')
+      .join('modulos as m', 'm.id', 'um.modulo_id')
+      .where({ 'um.usuario_id': usuarioId, 'um.modulo_id': moduloId, 'm.clave': 'tickets' })
+      .first('um.usuario_id');
+    if (!asignacion) throw new AppError('El módulo Tickets no está habilitado para este usuario', 409);
+
+    const [fila] = await db('usuario_modulos')
+      .where({ usuario_id: usuarioId, modulo_id: moduloId })
+      .update(cambios)
+      .returning(['tickets_enviar', 'tickets_atender', 'tickets_alcance']);
 
     res.json({ data: { usuario_id: usuarioId, modulo_id: moduloId, ...fila } });
   } catch (err) { next(err); }

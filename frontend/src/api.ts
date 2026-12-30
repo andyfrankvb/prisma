@@ -1949,6 +1949,7 @@ export async function getTickets(filtros: FiltrosTicket = {}): Promise<TicketLis
   if (filtros.estado)    params.set('estado', filtros.estado);
   if (filtros.categoria) params.set('categoria', filtros.categoria);
   if (filtros.search)    params.set('search', filtros.search);
+  if (filtros.asignados_a_mi) params.set('asignados_a_mi', 'true');
   if (filtros.page)      params.set('page', String(filtros.page));
   if (filtros.limit)     params.set('limit', String(filtros.limit));
   const res = await fetch(`${BASE}/tickets?${params.toString()}`, { headers: authHeaders() });

@@ -7,12 +7,13 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Icono } from '../components/Icono';
 import { theme } from '../theme';
-import type { RolUsuario, ModuloConEstado } from '../types';
+import type { RolUsuario, ModuloConEstado, PermisosTickets } from '../types';
 import type { UsuarioAdmin } from '../api';
 import { adminListarUsuarios } from '../api';
 import { useIsMobile } from '../hooks/useIsMobile';
-import { AlcanceVisorAdmin } from '../components/visor/AlcanceVisorAdmin';
 import { FormatoFoliosAdmin } from '../components/FormatoFoliosAdmin';
+import { PermisosTicketsAdmin } from '../components/PermisosTicketsAdmin';
+import { AlcanceVisorAdmin } from '../components/visor/AlcanceVisorAdmin';
 import type { AlcanceVisor } from '../components/visor/AlcanceVisorAdmin';
 
 const BASE = import.meta.env.VITE_API_URL ?? '/api/v1';
@@ -248,6 +249,10 @@ export const SeccionModulos: React.FC = () => {
   /** Oficinas y digitalizaciones que la persona puede revisar en el Visor. */
   const handleAlcanceVisor = (modulo: ModuloConEstado, cambio: Partial<AlcanceVisor>) =>
     guardarEnModulo(modulo, cambio, 'alcance-visor', 'No se pudo cambiar el alcance');
+
+  /** Enviar, atender y qué tickets ve la persona. */
+  const handlePermisosTickets = (modulo: ModuloConEstado, cambio: Partial<PermisosTickets>) =>
+    guardarEnModulo(modulo, cambio, 'permisos-tickets', 'No se pudo cambiar el permiso');
 
   /** Aplica el cambio en pantalla, lo guarda y, si falla, lo revierte. */
   const guardarEnModulo = async (
@@ -570,6 +575,13 @@ export const SeccionModulos: React.FC = () => {
                       <AlcanceVisorAdmin
                         alcance={{ delegaciones_permitidas: m.delegaciones_permitidas ?? null, campanias_permitidas: m.campanias_permitidas ?? null }}
                         onCambiar={(cambio) => handleAlcanceVisor(m, cambio)}
+                      />
+                    )}
+                    {m.clave === 'tickets' && m.habilitado && (
+                      <PermisosTicketsAdmin
+                        permisos={m}
+                        vinculadoSid={m.vinculado_sid}
+                        onCambiar={(cambio) => handlePermisosTickets(m, cambio)}
                       />
                     )}
                     {m.clave === 'folios_oficios' && m.habilitado && (
