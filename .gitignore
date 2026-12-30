@@ -14,6 +14,7 @@ frontend/.next/
 .env.qa
 .env.acervo*
 .env.gestion*
+.env.sid*
 .respaldos-gestion/
 infra/.env
 # Los .ejemplo sí se versionan: son plantillas sin claves reales.

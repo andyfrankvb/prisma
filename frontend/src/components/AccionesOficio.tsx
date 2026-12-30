@@ -155,7 +155,7 @@ export const AccionesOficio: React.FC<Props> = ({
 
       {/* Estado: solo se dibujan cuando hay algo que contar. */}
       <PaseFirmaPanel oficio={oficio} />
-      <FolioSalidaPanel oficioId={oficio.id} />
+      <FolioSalidaPanel key={oficio.id} oficio={oficio} />
       <DelegatoriosPanel
         oficioId={oficio.id}
         puedeDelegar={puedeDelegar}

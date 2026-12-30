@@ -29,6 +29,7 @@ import {
   cambiarFiltrarDigitalizacion,
   cambiarDescargarVisor,
   cambiarAlcanceVisor,
+  cambiarFormatoFolios,
   listarFlujos,
   actualizarFlujo,
   eliminarFlujoUnidad,
@@ -73,6 +74,7 @@ router.patch('/usuarios/:id/modulos/:moduloId/dictamen',      cambiarGenerarDict
 router.patch('/usuarios/:id/modulos/:moduloId/digitalizaciones', cambiarFiltrarDigitalizacion);
 router.patch('/usuarios/:id/modulos/:moduloId/descarga',      cambiarDescargarVisor);
 router.patch('/usuarios/:id/modulos/:moduloId/alcance-visor', cambiarAlcanceVisor);
+router.patch('/usuarios/:id/modulos/:moduloId/formato-folios', cambiarFormatoFolios);
 
 // ── Flujos ────────────────────────────────────────────────────
 router.get('/flujos',                                          listarFlujos);

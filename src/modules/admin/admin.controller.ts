@@ -17,6 +17,7 @@ import bcrypt    from 'bcrypt';
 import { db }    from '../../db';
 import { AppError } from '../../utils/AppError';
 import { generarPasswordTemporal } from '../../utils/passwordTemporal';
+import { FORMATOS_FOLIO } from '../folios_oficios/folios-oficios.types';
 
 type RolUsuario = 'OFICIAL' | 'ENCARGADO' | 'JURIDICO' | 'SECRETARIA' | 'DIRECTOR' | 'SUPERADMIN' | 'OPERATIVO' | 'PARTICULAR';
 
@@ -429,6 +430,11 @@ export async function listarModulosUsuario(
         'um.delegaciones_permitidas',
         'um.campanias_permitidas',
         db.raw('coalesce(um.filtrar_digitalizacion, false) AS filtrar_digitalizacion'),
+        // Folios de Oficios: formato elegido (null = el de su rol de SID o, sin
+        // cuenta de SID, el de su unidad), y lo que hace falta para explicarlo.
+        'um.folios_formato',
+        db.raw('(SELECT cu.tipo FROM usuarios u JOIN catalogo_unidades cu ON cu.id = u.unidad_id WHERE u.id = ?) AS unidad_tipo', [id]),
+        db.raw('EXISTS (SELECT 1 FROM usuarios_sid us WHERE us.usuario_id = ?) AS vinculado_sid', [id]),
       )
       .orderBy('m.orden', 'asc');
 
@@ -555,6 +561,32 @@ export async function cambiarAlcanceVisor(req: Request, res: Response, next: Nex
       .returning(['delegaciones_permitidas', 'campanias_permitidas']);
 
     res.json({ data: { usuario_id: usuarioId, modulo_id: moduloId, ...fila } });
+  } catch (err) { next(err); }
+}
+
+// ── PATCH /admin/usuarios/:id/modulos/:moduloId/formato-folios ────────────────
+
+/**
+ * Qué folio genera la persona en Folios de Oficios. Lo elegido manda sobre SID;
+ * `null` = el de su rol de SID o, si no tiene cuenta de SID, el de su unidad.
+ */
+export async function cambiarFormatoFolios(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const usuarioId = parseInt(req.params.id, 10);
+    const moduloId  = parseInt(req.params.moduloId, 10);
+    const cuerpo: Record<string, unknown> = req.body ?? {};
+    const valor   = cuerpo.folios_formato;
+    const formato = FORMATOS_FOLIO.find((f) => f === valor) ?? null;
+    if (valor !== null && formato === null) throw new AppError(`folios_formato debe ser ${FORMATOS_FOLIO.join(', ')} o null`, 422);
+
+    const asignacion = await db('usuario_modulos as um')
+      .join('modulos as m', 'm.id', 'um.modulo_id')
+      .where({ 'um.usuario_id': usuarioId, 'um.modulo_id': moduloId, 'm.clave': 'folios_oficios' })
+      .first('um.usuario_id');
+    if (!asignacion) throw new AppError('El módulo Folios de Oficios no está habilitado para este usuario', 409);
+
+    await db('usuario_modulos').where({ usuario_id: usuarioId, modulo_id: moduloId }).update({ folios_formato: formato });
+    res.json({ data: { usuario_id: usuarioId, modulo_id: moduloId, folios_formato: formato } });
   } catch (err) { next(err); }
 }
 

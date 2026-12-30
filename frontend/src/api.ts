@@ -52,9 +52,7 @@ import type {
   CrearTicketPayload,
   ActualizarTicketPayload,
   FolioSalida,
-  PermisosFolioSalida,
-  RolFormatoFolio,
-  FolioSalidaHistorialEntry,
+  EstadoFolioSalida,
   EstadoIntegracionConsultas,
   ResultadoSyncConsultas,
 } from './types';
@@ -2025,49 +2023,18 @@ export async function marcarAlertaLeida(id: number, leido: boolean = true): Prom
 
 // ── Folio de salida (Oficialía de Partes) ───────────────────────────────────
 
-export async function getFolioSalida(oficioId: number): Promise<{ data: FolioSalida | null; permisos: PermisosFolioSalida }> {
+export async function getFolioSalida(oficioId: number): Promise<EstadoFolioSalida> {
   const res = await fetch(`${BASE}/oficios/${oficioId}/folio-salida`, { headers: authHeaders() });
   return handleResponse(res);
 }
 
-export async function reservarFolioSalida(oficioId: number, rol_formato: RolFormatoFolio): Promise<{ message: string; data: FolioSalida }> {
-  const res = await fetch(`${BASE}/oficios/${oficioId}/folio-salida/reservar`, {
-    method:  'POST',
-    headers: { ...authHeaders(), 'Content-Type': 'application/json' },
-    body:    JSON.stringify({ rol_formato }),
-  });
-  return handleResponse(res);
-}
-
-export async function formalizarFolioSalida(oficioId: number): Promise<{ message: string; data: FolioSalida }> {
-  const res = await fetch(`${BASE}/oficios/${oficioId}/folio-salida/formalizar`, {
-    method:  'POST',
-    headers: authHeaders(),
-  });
-  return handleResponse(res);
-}
-
-export async function cancelarFolioSalida(oficioId: number, motivo: string): Promise<{ message: string }> {
+export async function generarFolioSalida(
+  oficioId: number, datos: { destinatario: string; dependencia: string },
+): Promise<{ message: string; data: FolioSalida }> {
   const res = await fetch(`${BASE}/oficios/${oficioId}/folio-salida`, {
-    method:  'DELETE',
+    method:  'POST',
     headers: { ...authHeaders(), 'Content-Type': 'application/json' },
-    body:    JSON.stringify({ motivo }),
+    body:    JSON.stringify(datos),
   });
-  return handleResponse(res);
-}
-
-export async function getHistorialFoliosSalida(params?: { page?: number; limit?: number; search?: string }): Promise<{
-  data: FolioSalida[]; total: number; page: number; limit: number;
-}> {
-  const qs = new URLSearchParams();
-  if (params?.page)   qs.set('page',   String(params.page));
-  if (params?.limit)  qs.set('limit',  String(params.limit));
-  if (params?.search) qs.set('search', params.search);
-  const res = await fetch(`${BASE}/folios-salida/historial?${qs}`, { headers: authHeaders() });
-  return handleResponse(res);
-}
-
-export async function getHistorialDeFolio(folioId: number): Promise<{ data: FolioSalidaHistorialEntry[] }> {
-  const res = await fetch(`${BASE}/folios-salida/${folioId}/historial`, { headers: authHeaders() });
   return handleResponse(res);
 }

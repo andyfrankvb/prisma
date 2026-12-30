@@ -38,6 +38,7 @@ import { Tickets }                from './views/Tickets';
 import { VisorDocumentos }        from './views/VisorDocumentos';
 import { BusquedaAcervo }         from './views/BusquedaAcervo';
 import { BusquedaGestion }        from './views/BusquedaGestion';
+import { FoliosOficios }          from './views/FoliosOficios';
 import { ReportesEstadisticos }   from './views/ReportesEstadisticos';
 import { CargaReportesEstadisticos } from './views/CargaReportesEstadisticos';
 import { AppShell }           from './components/AppShell';
@@ -105,6 +106,10 @@ function App() {
 
           <Route path="/busqueda-gestion" element={
             <ProtectedRoute><AppShell><BusquedaGestion /></AppShell></ProtectedRoute>
+          } />
+
+          <Route path="/folios-oficios" element={
+            <ProtectedRoute><AppShell><FoliosOficios /></AppShell></ProtectedRoute>
           } />
 
           <Route
