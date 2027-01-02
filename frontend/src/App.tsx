@@ -39,6 +39,7 @@ import { VisorDocumentos }        from './views/VisorDocumentos';
 import { BusquedaAcervo }         from './views/BusquedaAcervo';
 import { BusquedaGestion }        from './views/BusquedaGestion';
 import { FoliosOficios }          from './views/FoliosOficios';
+import { ConsultaSatq }           from './views/ConsultaSatq';
 import { ReportesEstadisticos }   from './views/ReportesEstadisticos';
 import { CargaReportesEstadisticos } from './views/CargaReportesEstadisticos';
 import { AppShell }           from './components/AppShell';
@@ -110,6 +111,10 @@ function App() {
 
           <Route path="/folios-oficios" element={
             <ProtectedRoute><AppShell><FoliosOficios /></AppShell></ProtectedRoute>
+          } />
+
+          <Route path="/consulta-satq" element={
+            <ProtectedRoute><AppShell><ConsultaSatq /></AppShell></ProtectedRoute>
           } />
 
           <Route
